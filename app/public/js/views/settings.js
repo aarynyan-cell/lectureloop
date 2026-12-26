@@ -111,7 +111,7 @@ function ByokCard({ config }) {
   }
   async function runTest(id) {
     setTest((t) => ({ ...t, [id]: { busy: true } }));
-    try { const { testProvider } = await import('../lib/llm-client.js'); const t = await testProvider(id); setTest((x) => ({ ...x, [id]: { ok: true, text: `短句测试成功：“${t}”（不代表长课文或持续翻译的额度足够）` } })); }
+    try { const { testProvider } = await import('../lib/llm-client.js'); const t = await testProvider(id, { onStatus: s => setTest(x => ({ ...x, [id]: { busy: true, text: s.message } })) }); setTest((x) => ({ ...x, [id]: { ok: true, text: `短句测试成功：“${t}”（不代表长课文或持续翻译的额度足够）` } })); }
     catch (e) { setTest((x) => ({ ...x, [id]: { ok: false, text: e.message } })); }
   }
   const setField = (id, patch) => { byok.save(id, patch); refresh(); };
@@ -151,7 +151,7 @@ function ByokCard({ config }) {
             <label>请求速率 <select value=${e.profile || 'free'} onChange=${(ev) => setField(id, { profile: ev.target.value })}><option value="free">免费额度：保守排队</option><option value="standard">常规速率：已确认账户额度</option></select></label>
             <button class="btn sm" onClick=${() => { for (const model of [e.model, e.fastModel]) if (model) requests.reset(`${id}:${model.replace(/^models\//, '')}`); toast('已清除本机的额度暂停状态，下一次请求将重新检查服务商额度'); }}>重新检查额度</button>
           </div>
-          ${t && !t.busy ? html`<div class="small" style=${`margin-top:6px;color:var(${t.ok ? '--ok' : '--stuck'})`}>${t.ok ? '✓ ' : '✕ '}${t.text}</div>` : ''}</div>`;
+          ${t?.text ? html`<div class="small" role="status" style=${`margin-top:6px;color:var(${t.busy ? '--muted' : t.ok ? '--ok' : '--stuck'})`}>${t.busy ? '' : t.ok ? '✓ ' : '✕ '}${t.text}</div>` : ''}</div>`;
       })}</div>` : ''}
     <p class="tiny muted" style="margin-top:10px">密钥只保存在<b>当前浏览器</b>（localStorage），不会进入备份文件。请求直接发往对应服务商；个别服务商不允许浏览器直连时，会经由<b>你自己部署的同源中继</b>转发（只允许白名单主机，不记录密钥）。请勿在公共电脑上保存；建议在服务商控制台为密钥设置用量上限。模型列表可用不代表生成额度足够；请通过“测试”确认。</p>
   </div>`;

@@ -147,14 +147,21 @@ export async function glossaryInBrowser(p) {
 }
 
 /** 用某个已保存的服务商翻译一句话，验证"能真正调用"（比只列模型更接近真实使用） */
-export async function testProvider(id) {
+export async function testProvider(id, { timeoutMs = 45000, onStatus } = {}) {
   const e = byok.get(id);
   const provider = PROVIDERS[id];
   if (!e) throw new ApiError('no_key', '未保存该服务商的密钥');
   const picked = pickModels(provider, e.models || []);
-  const sel = { id, provider, key: e.key, model: (e.fastModel || e.model || picked.fast || picked.main)?.replace(/^models\//, ''), base: e.base || byok.baseOverride(id) || '' };
-  const r = await translateInBrowser({ source: 'en', targets: ['zh'], items: [{ i: 0, t: 'Okay, so today we talk about decision trees.' }] }, sel);
-  return r.results.zh?.[0]?.t || '';
+  const sel = { id, provider, key: e.key, profile: e.profile || 'free', model: (e.fastModel || e.model || picked.fast || picked.main)?.replace(/^models\//, ''), base: e.base || byok.baseOverride(id) || '' };
+  const ctl = new AbortController(); let timer;
+  // A health check includes queue/lock waiting in its deadline. Aborted queued
+  // checks cannot later send a request after the UI has already reported timeout.
+  const deadline = new Promise((_, reject) => { timer = setTimeout(() => { ctl.abort(); reject(new ApiError('timeout', `连接测试超过 ${Math.ceil(timeoutMs / 1000)} 秒（含排队等待），已取消。请检查网络、额度或换一个模型后再试。`)); }, timeoutMs); });
+  try {
+    const task = watchTask({ mode: 'translate', source: 'en', target: 'zh', items: [{ i: 0, t: 'Today we are talking about decision trees.' }] });
+    const { data } = await Promise.race([ask(sel, { ...task, maxTokens: 400 }, { signal: ctl.signal, onStatus }), deadline]);
+    return sanitizeWatch(data, 'translate', [{ i: 0 }]).translations[0].t;
+  } finally { clearTimeout(timer); }
 }
 
 // ---------- 识别 + 探测 ----------

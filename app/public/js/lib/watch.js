@@ -9,7 +9,7 @@ import { WatchASR } from './watch-asr.js';
 import { needsWatchTranslation } from './watch-translation.js';
 import { parseSubtitles, activeCues, mediaStart, mediaEnd, safeContext, mergeTimedCues, cleanText, mergeRanges, rangeCovered } from './watch-core.js';
 const KEY = 'watch:episode:';
-let state = { loaded: false, episodes: [], episode: null, connected: false, capture: false, captureInfo: null, liveSince: 0, player: { time: 0, duration: 0, paused: true, rate: 1 }, error: '', translationError: '', pending: 0, asr: {}, explaining: null };
+let state = { loaded: false, episodes: [], episode: null, connected: false, capture: false, captureInfo: null, liveSince: 0, player: { time: 0, duration: 0, paused: true, rate: 1 }, error: '', translationError: '', translationStatus: '', pending: 0, asr: {}, explaining: null };
 const subs = new Set();
 const emit = (p = {}) => { state = { ...state, ...p }; subs.forEach((f) => f(state)); };
 export const watchState = () => state;
@@ -34,9 +34,10 @@ function captions() {
 }
 function queues({ keepASR = false } = {}) {
   trQueue?.close(); if (!keepASR) asrQueue?.close(); explainCtl?.abort();
+  emit({ translationStatus: '' });
   const episodeId = state.episode.id;
   trQueue = new LiveQueue({ batchMs: 1200, maxLines: 4, maxChars: 1000, text: (id) => state.episode?.cues.find((c) => c.id === id)?.text || '',
-    onError: (e) => emit({ translationError: e.message }), onChange: (pending) => emit({ pending }),
+    onError: (e) => emit({ translationError: e.message, translationStatus: '' }), onChange: (pending) => emit({ pending, ...(!pending ? { translationStatus: '' } : {}) }),
     process: async (ids, signal) => {
       const e = state.episode; if (e?.id !== episodeId) return;
       const selected = ids.map((id) => e.cues.find((c) => c.id === id)).filter((c) => c && e.seen[c.id] && needsWatchTranslation(c, e.target));
@@ -51,7 +52,7 @@ function queues({ keepASR = false } = {}) {
         if (!map.size) return;
         change({ cues: state.episode.cues.map((c) => map.has(c.id) ? { ...c, tr: { ...c.tr, [e.target]: map.get(c.id) } } : c) }); captions();
       };
-      const r = await aiWatch({ mode: 'translate', items, context, source, target: e.target }, { signal, onPartial: apply });
+      const r = await aiWatch({ mode: 'translate', items, context, source, target: e.target }, { signal, onPartial: apply, onStatus: s => { if (!signal.aborted && state.episode?.id === episodeId) emit({ translationStatus: s.stage === 'waiting' ? s.message : '正在生成译文' }); } });
       apply(r);
       if (r.missing?.length) throw new Error(`${r.missing.length} 句未能译好，其他译文已保存。可重试这几句，听写会继续。`);
     },
@@ -80,7 +81,7 @@ export const watch = {
   },
   async select(e) {
     persist(true); await persistChain;
-    emit({ episode: e, liveSince: e.position || 0, captureInfo: null, player: { time: e.position || 0, duration: e.duration || 0, paused: true, rate: 1 }, error: '', translationError: '', pending: 0, asr: {}, explaining: null });
+    emit({ episode: e, liveSince: e.position || 0, captureInfo: null, player: { time: e.position || 0, duration: e.duration || 0, paused: true, rate: 1 }, error: '', translationError: '', translationStatus: '', pending: 0, asr: {}, explaining: null });
     queues(); persist(true); captions();
     if (e.autoTranslate) for (const c of e.cues) if (e.seen[c.id] && needsWatchTranslation(c, e.target)) trQueue.add(c.id);
   },

@@ -4,6 +4,7 @@
 
 - Default new videos to automatic English/French speech detection, with explicit English, French and French-accented English profiles. Save detected language per speech segment; language changes apply to newly queued audio.
 - Enable Chinese translation for new videos and use a focused translation prompt with distinct source/output fields, fixing source-copying reproduced with local Qwen 3 4B.
+- Show provider-budget waits during translation, and bound connection tests to 45 seconds including queue waits. Previously copied ASR translations are repaired without erasing cached text first.
 - Stabilize the playback-speed menu during frequent player updates by preserving the control and using string option values.
 - Display delayed live speech in the workspace and video overlay, clearly labelled as recently recognized; preserve original timestamps for replay and suppress stale captions after seeking.
 - Simplify the extension to “Start learning” with explicit live dictation enabled by default, and distinguish the webpage location from local/cloud model selection.
