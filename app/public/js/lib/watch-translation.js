@@ -1,4 +1,11 @@
 // Keep valid translations and retry only missing/invalid lines once, on the same model.
+export function needsWatchTranslation(cue, target) {
+  const text = cue.tr?.[target]?.trim();
+  if (!text) return true;
+  // Repair the source-copying bug in previously saved ASR translations without
+  // erasing cached text. A validated replacement is committed only on success.
+  return cue.source === 'asr' && target === 'zh' && text === cue.text.trim() && !/\p{Script=Han}/u.test(text) && (text.match(/[a-z]+/gi) || []).length >= 3 && !/https?:|\b[\w-]+\.[a-z]{2,}\b/i.test(text);
+}
 export async function translateWatch(p, request, { signal, onPartial = () => {} } = {}) {
   const completed = new Map();
   let missing = p.items;

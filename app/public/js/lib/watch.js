@@ -6,6 +6,7 @@ import { byok } from './byok.js';
 import { aiWatch } from './api.js';
 import { LiveQueue } from './live-queue.js';
 import { WatchASR } from './watch-asr.js';
+import { needsWatchTranslation } from './watch-translation.js';
 import { parseSubtitles, activeCues, mediaStart, mediaEnd, safeContext, mergeTimedCues, cleanText, mergeRanges, rangeCovered } from './watch-core.js';
 const KEY = 'watch:episode:';
 let state = { loaded: false, episodes: [], episode: null, connected: false, capture: false, captureInfo: null, liveSince: 0, player: { time: 0, duration: 0, paused: true, rate: 1 }, error: '', translationError: '', pending: 0, asr: {}, explaining: null };
@@ -38,7 +39,7 @@ function queues({ keepASR = false } = {}) {
     onError: (e) => emit({ translationError: e.message }), onChange: (pending) => emit({ pending }),
     process: async (ids, signal) => {
       const e = state.episode; if (e?.id !== episodeId) return;
-      const selected = ids.map((id) => e.cues.find((c) => c.id === id)).filter((c) => c && e.seen[c.id] && !c.tr?.[e.target]);
+      const selected = ids.map((id) => e.cues.find((c) => c.id === id)).filter((c) => c && e.seen[c.id] && needsWatchTranslation(c, e.target));
       const source = e.language === 'en-fr' ? 'en' : e.language;
       if (!selected.length || e.target === source) return;
       const items = selected.map((c, i) => ({ i, t: c.text }));
@@ -81,7 +82,7 @@ export const watch = {
     persist(true); await persistChain;
     emit({ episode: e, liveSince: e.position || 0, captureInfo: null, player: { time: e.position || 0, duration: e.duration || 0, paused: true, rate: 1 }, error: '', translationError: '', pending: 0, asr: {}, explaining: null });
     queues(); persist(true); captions();
-    if (e.autoTranslate) for (const c of e.cues) if (e.seen[c.id] && !c.tr?.[e.target]) trQueue.add(c.id);
+    if (e.autoTranslate) for (const c of e.cues) if (e.seen[c.id] && needsWatchTranslation(c, e.target)) trQueue.add(c.id);
   },
   async attachDraft(id) {
     if (!state.connected || !state.episode?.url) throw new Error('请先连接视频');
@@ -131,13 +132,13 @@ export const watch = {
     }
     const seen = { ...e.seen }, active = activeCues({ ...e, cues }, p.time);
     let dirty = cues.length !== e.cues.length;
-    for (const c of active) { if (!seen[c.id]) dirty = true; seen[c.id] = true; if (e.autoTranslate && !c.tr?.[e.target]) trQueue.add(c.id); }
+    for (const c of active) { if (!seen[c.id]) dirty = true; seen[c.id] = true; if (e.autoTranslate && needsWatchTranslation(c, e.target)) trQueue.add(c.id); }
     const jumped = p.seeking || p.time < state.player.time - .5 || Math.abs(p.time - state.player.time) > 3 * (p.rate || 1);
     emit({ player: p, ...(jumped ? { liveSince: p.time } : {}), episode: { ...e, cues, seen, position: p.time, duration: p.duration }, ...(p.missing ? { error: '没有找到播放器，请回到视频页重新连接' } : {}) });
     if (Date.now() - lastPersist > 5000) persist(true); else if (dirty) persist();
     if (jumped || cues.length !== e.cues.length) captions();
   },
-  update(p) { change(p); if ('target' in p || 'autoTranslate' in p || 'language' in p) { queues({ keepASR: true }); emit({ pending: 0, translationError: '' }); } if (state.episode.autoTranslate) { for (const c of state.episode.cues) if (state.episode.seen[c.id] && !c.tr?.[state.episode.target]) trQueue.add(c.id); } captions(); },
+  update(p) { change(p); if ('target' in p || 'autoTranslate' in p || 'language' in p) { queues({ keepASR: true }); emit({ pending: 0, translationError: '' }); } if (state.episode.autoTranslate) { for (const c of state.episode.cues) if (state.episode.seen[c.id] && needsWatchTranslation(c, state.episode.target)) trQueue.add(c.id); } captions(); },
   command(command, args = {}) { send({ type: 'COMMAND', command, ...args }); },
   replay(c) { const e = state.episode; this.command('replay', { start: Math.max(0, mediaStart(c, e)), end: mediaEnd(c, e) }); },
   async import(file, translation = false) {

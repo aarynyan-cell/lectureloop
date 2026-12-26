@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { displayCues } from '../public/js/lib/watch-core.js';
-import { translateWatch } from '../public/js/lib/watch-translation.js';
+import { translateWatch, needsWatchTranslation } from '../public/js/lib/watch-translation.js';
 
 const episode = { cues: [{id:'a',source:'asr',start:1,end:3,text:'Earlier'}, {id:'b',source:'asr',start:7,end:9,text:'Latest'}, {id:'c',source:'asr',start:20,end:22,text:'Future'}], seen:{a:true,b:true,c:true}, offset:0 };
 test('live captions show delayed speech, but replay, seeks and stale speech keep honest timing', () => {
@@ -18,6 +18,14 @@ test('live captions show delayed speech, but replay, seeks and stale speech keep
 });
 
 const p = { mode:'translate', source:'en', target:'zh', items:[{i:0,t:'Here is my lunch.'},{i:1,t:'This tastes really good.'},{i:2,t:'See you next time.'}], context:[] };
+test('cached ASR source copies are repairable while imported translations and valid Chinese remain untouched', () => {
+  const c = { source:'asr',text:'Here is my lunch.',tr:{zh:'Here is my lunch.'} };
+  assert.equal(needsWatchTranslation(c,'zh'),true);
+  assert.equal(needsWatchTranslation({...c,source:undefined},'zh'),false);
+  assert.equal(needsWatchTranslation({...c,tr:{zh:'这是我的午餐。'}},'zh'),false);
+  assert.equal(needsWatchTranslation({...c,text:'Yes.',tr:{zh:'Yes.'}},'zh'),false);
+  assert.equal(c.tr.zh,c.text,'previous cached text is retained until a successful replacement');
+});
 test('translation saves valid rows and retries only missing or copied English once', async () => {
   const requests=[],progress=[];
   const result=await translateWatch(p,async task=>{requests.push(task.items.map(x=>x.i));return requests.length===1 ? {translations:[{i:0,t:'这是我的午餐。'},{i:1,t:p.items[1].t}]} : {translations:[{i:1,t:'这真的很好吃。'},{i:2,t:'下次见。'}]};},{onPartial:r=>progress.push(r.translations.map(x=>x.i))});
