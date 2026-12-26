@@ -1,5 +1,5 @@
 {
-  "version": "0.5.0",
+  "version": "0.5.1",
   "features": [
     "quota-queue",
     "resumable-long-lessons",
@@ -15,6 +15,6 @@
     "local-speaker-diarization",
     "segmented-local-recordings",
     "series-tape-library",
-    "cross-mode-search"
+    "mode-scoped-library-search"
   ]
 }
