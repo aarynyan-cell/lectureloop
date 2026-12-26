@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.5 — 2026-12-26
+
+- Replace deprecated ScriptProcessorNode tab capture with AudioWorklet PCM processing. Preserve the final buffered speech on stop and reset sample epochs after seeking or speed changes.
+- Stop stale video scripts and capture safely when an extension reload invalidates messaging, including synchronous sendMessage failures.
+- Add an original French spoken demo alongside the English demo, with native captions explicitly switchable off for automatic-language speech tests.
+
 ## 0.4.4 — 2026-12-26
 
 - Prevent an unchanged older workspace tab from overwriting newly recorded subtitles when hidden, refreshed or closed.

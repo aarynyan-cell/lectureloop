@@ -4,19 +4,30 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {Chunker,StreamingDownsampler,encodeWav} from '../public/js/lib/pcm.js';
 const code=(await readFile(new URL('../../extension/offscreen.js',import.meta.url),'utf8')).replace(/^import .*;\n/,'');
+const workletCode=await readFile(new URL('../../extension/audio-worklet.js',import.meta.url),'utf8');
 function harness(getMedia){
- let listener,processor;const sent=[],tracks=[];
+ let listener,processor,Processor,port;const sent=[],tracks=[];
  const node=()=>({connect(){},disconnect(){}});
+ vm.runInNewContext(workletCode,{Float32Array,AudioWorkletProcessor:class{constructor(){this.port=port;}},registerProcessor:(name,p)=>{assert.equal(name,'lectureloop-pcm');Processor=p;}});
+ class AudioWorkletNode {
+  constructor(){
+   this.port={onmessage:null,postMessage:data=>processor.port.onmessage({data})};
+   port={onmessage:null,postMessage:data=>this.port.onmessage?.({data})};
+   processor=new Processor();
+  }
+  connect(){} disconnect(){}
+ }
  class AudioContext{
-  constructor(){this.sampleRate=48000;this.destination={};}
+  constructor(){this.sampleRate=48000;this.destination={};this.audioWorklet={addModule:async url=>assert.match(url,/audio-worklet.js$/)};}
   createMediaStreamSource(){return node();} createGain(){return {...node(),gain:{value:1}};}
-  createScriptProcessor(){processor={...node(),onaudioprocess:null};return processor;}
+  createScriptProcessor(){throw new Error('deprecated capture must not be used');}
   async resume(){} async close(){}
  }
  const stream=()=>{const t={stop(){this.stopped=true;},stopped:false};tracks.push(t);return {getTracks:()=>[t]};};
- const context=vm.createContext({Chunker,StreamingDownsampler,encodeWav,AudioContext,Uint8Array,Math,crypto,btoa,chrome:{runtime:{sendMessage:async m=>{sent.push(m);return {ok:true};},onMessage:{addListener:fn=>listener=fn}}},navigator:{mediaDevices:{getUserMedia:getMedia||(async()=>stream())}}});
+ const chrome={runtime:{id:'test',getURL:path=>'chrome-extension://test/'+path,sendMessage:async m=>{sent.push(m);return {ok:true};},onMessage:{addListener:fn=>listener=fn}}};
+ const context=vm.createContext({Chunker,StreamingDownsampler,encodeWav,AudioContext,AudioWorkletNode,Uint8Array,Math,crypto,btoa,setTimeout,clearTimeout,chrome,navigator:{mediaDevices:{getUserMedia:getMedia||(async()=>stream())}}});
  vm.runInContext(code,context);
- return {sent,tracks,stream,call:m=>new Promise(resolve=>listener({...m,target:'offscreen'},{},resolve)),feed:(seconds,amplitude=.15)=>{const frame=new Float32Array(4096).fill(amplitude);for(let n=0;n<Math.round(seconds*48000/4096);n++)processor.onaudioprocess?.({inputBuffer:{getChannelData:()=>frame}});}};
+ return {sent,tracks,stream,chrome,call:m=>new Promise(resolve=>listener({...m,target:'offscreen'},{},resolve)),feed:(seconds,amplitude=.15,frames=128)=>{const frame=new Float32Array(frames).fill(amplitude);for(let n=0;n<Math.round(seconds*48000/frames);n++)processor.process([[frame]]);}};
 }
 test('explicit stop flushes final short speech segment before closing tab capture',async()=>{
  const h=harness();await h.call({type:'START_CAPTURE',streamId:'synthetic'});await h.call({type:'PLAYER',player:{time:100,rate:1.5,paused:false}});h.feed(3);
@@ -34,4 +45,13 @@ test('seek and playback speed changes split audio onto the correct video timelin
 test('continuous speech submits within twelve seconds and reports an audio level',async()=>{
  const h=harness();await h.call({type:'START_CAPTURE',streamId:'synthetic'});await h.call({type:'PLAYER',player:{time:0,rate:1,paused:false}});h.feed(13);await new Promise(r=>setImmediate(r));
  assert.ok(h.sent.some(m=>m.type==='CAPTURE_STATUS'&&m.level>.1));assert.ok(h.sent.some(m=>m.type==='AUDIO'&&m.seconds<=12.1));await h.call({type:'STOP_CAPTURE'});
+});
+test('worklet flush preserves a partial PCM batch and accepts variable render block sizes',async()=>{
+ const h=harness();await h.call({type:'START_CAPTURE',streamId:'synthetic'});await h.call({type:'PLAYER',player:{time:5,rate:1,paused:false}});
+ h.feed(1.13,.15,192);await h.call({type:'STOP_CAPTURE',flush:true});
+ const a=h.sent.find(m=>m.type==='AUDIO');assert.ok(a);assert.equal(a.seconds,1.12,'retain the final worklet batch through the last complete 20 ms speech frame');
+});
+test('invalidated extension runtime stops capture without an uncaught sendMessage exception',async()=>{
+ const h=harness();await h.call({type:'START_CAPTURE',streamId:'synthetic'});await h.call({type:'PLAYER',player:{time:0,rate:1,paused:false}});
+ h.chrome.runtime=undefined;assert.doesNotThrow(()=>h.feed(.2));await new Promise(r=>setImmediate(r));assert.ok(h.tracks.every(t=>t.stopped));
 });

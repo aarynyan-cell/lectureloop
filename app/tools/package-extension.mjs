@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { buildZip } from '../public/js/lib/zip.js';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 await copyFile(resolve(root, 'app/public/js/lib/pcm.js'), resolve(root, 'extension/pcm.js'));
-const files = ['manifest.json','background.js','content.js','offscreen.html','offscreen.js','popup.html','popup.js','popup.css','pcm.js','README.md'];
+const files = ['manifest.json','background.js','content.js','offscreen.html','offscreen.js','audio-worklet.js','popup.html','popup.js','popup.css','pcm.js','README.md'];
 const dir = resolve(root, 'app/public/downloads'); await mkdir(dir, { recursive: true });
 const entries = await Promise.all(files.map(async name => ({ name, data: new Uint8Array(await readFile(resolve(root,'extension',name))) })));
 const blob = await buildZip(entries);

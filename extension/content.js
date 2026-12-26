@@ -3,7 +3,13 @@
   globalThis.__lectureloopWatch = true;
   let video, timer, overlay, shadow, cues = [], autoPause = false, blind = false, live = false, liveSince = 0, replayEnd = null, lastTime = 0, lastActive = '', attached = false;
   const findVideo = () => [...document.querySelectorAll('video')].filter((v) => v.getBoundingClientRect().width > 20).sort((a, b) => Number(b === video) - Number(a === video) || (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight))[0];
-  const msg = (m) => chrome.runtime.sendMessage(m).catch(() => {});
+  const msg = (m) => {
+    try {
+      if (!globalThis.chrome?.runtime?.id) { remove(); return false; }
+      Promise.resolve(chrome.runtime.sendMessage(m)).catch(() => remove());
+      return true;
+    } catch { remove(); return false; }
+  };
   const remove = () => { clearInterval(timer); timer = null; attached = false; overlay?.remove(); overlay = null; cues = []; replayEnd = null; live = false; liveSince = 0; lastActive = ''; lastTime = 0; };
   function makeOverlay() {
     if (overlay) return;
@@ -34,7 +40,7 @@
     if (replayEnd != null && time >= replayEnd) { video.pause(); replayEnd = null; }
     if (autoPause && !video.paused && time > lastTime && time - lastTime < 1.5 && cues.some((c) => c.end > lastTime && c.end <= time)) video.pause();
     lastTime = time;
-    msg({ type: 'PLAYER', url: location.href, time, duration: Number.isFinite(video.duration) ? video.duration : 0, paused: video.paused, seeking: video.seeking, rate: video.playbackRate, native: native.slice(0, 4) });
+    if (!msg({ type: 'PLAYER', url: location.href, time, duration: Number.isFinite(video.duration) ? video.duration : 0, paused: video.paused, seeking: video.seeking, rate: video.playbackRate, native: native.slice(0, 4) })) return;
     makeOverlay();
     const parent = document.fullscreenElement || document.documentElement;
     if (overlay.parentElement !== parent && !(parent instanceof HTMLVideoElement)) parent.append(overlay);
@@ -45,7 +51,7 @@
     if (key !== lastActive) { lastActive = key; shadow.getElementById('status').textContent = delayed ? '实时听写 · 最近识别' : ''; shadow.getElementById('original').textContent = blind ? '先听，再揭示' : active.map((c) => c.text).join('\n'); shadow.getElementById('translation').textContent = blind ? '' : active.map((c) => c.translation || '').filter(Boolean).join('\n'); }
   }
   chrome.runtime.onMessage.addListener((m, sender, reply) => {
-    if (sender.id !== chrome.runtime.id) return;
+    if (!globalThis.chrome?.runtime?.id || sender.id !== chrome.runtime.id) return;
     if (m.type === 'PROBE') { video = findVideo(); reply({ video: !!video, url: location.href, title: document.title.slice(0, 180) }); return; }
     if (m.type === 'ATTACH') { remove(); attached = true; video = findVideo(); timer = setInterval(tick, 150); tick(); }
     if (m.type === 'DETACH') remove();

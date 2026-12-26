@@ -11,7 +11,7 @@ function harness(){
   const chrome={runtime:{id:'test',sendMessage:async m=>sent.push(m),onMessage:{addListener:fn=>listener=fn}}};
   vm.runInNewContext(code,{chrome,document:{title:'Original test',documentElement:root,createElement:node,querySelectorAll:()=>[video]},location:{href:'https://example.test/video'},HTMLVideoElement:class{},setInterval:fn=>{tick=fn;return 1;},clearInterval(){}});
   const call=m=>listener(m,{id:'test'},()=>{});
-  return {video,sent,root,call,tick:()=>tick(),overlay:()=>root.children.filter(n=>!n.removed).at(-1)};
+  return {video,sent,root,chrome,call,tick:()=>tick(),overlay:()=>root.children.filter(n=>!n.removed).at(-1)};
 }
 test('video overlay displays delayed live ASR and updates its translation, without showing old lines after a seek',()=>{
   const h=harness();h.call({type:'ATTACH'});
@@ -32,4 +32,12 @@ test('overlay keeps timed captions exact and supports replay and all workspace s
   h.call({type:'COMMAND',command:'replay',start:1,end:3});assert.equal(h.video.currentTime,1);assert.equal(h.video.paused,false);
   h.video.currentTime=3.1;h.tick();assert.equal(h.video.paused,true);
   h.call({type:'DETACH'});h.call({type:'ATTACH'});h.call({type:'CAPTIONS',live:false,cues:[{id:'a',start:1,end:3,text:'Original line'}]});h.video.currentTime=2;h.tick();assert.equal(h.overlay().shadow.getElementById('original').textContent,'Original line');
+});
+test('a stale video script removes its overlay after extension reload or synchronous messaging failure',async()=>{
+ for(const missing of [true,false]){
+  const h=harness();h.call({type:'ATTACH'});assert.ok(h.overlay());
+  if(missing)h.chrome.runtime=undefined;else h.chrome.runtime.sendMessage=()=>{throw new Error('Extension context invalidated');};
+  assert.doesNotThrow(()=>h.tick());assert.equal(h.overlay(),undefined);
+ }
+ const h=harness();h.call({type:'ATTACH'});h.chrome.runtime.sendMessage=async()=>{throw new Error('No receiving end');};h.tick();await new Promise(r=>setImmediate(r));assert.equal(h.overlay(),undefined);
 });
