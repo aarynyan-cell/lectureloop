@@ -1,0 +1,10 @@
+node_modules/
+.wrangler/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+e2e-out/
+coverage/
+*.zip

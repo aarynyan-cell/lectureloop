@@ -1,0 +1,28 @@
+// AI 任务（服务端）：提示词、Schema 与校验在共享模块 public/js/lib/ai-tasks.js，这里只负责用服务端密钥调用 Claude。
+// 浏览器只能调用这几个固定任务，不能透传任意 prompt。
+import { askJson, MODEL, AiError } from './claude.js';
+import { notesTask, sanitizeNotes, languageTask, sanitizeLanguage, glossaryTask, sanitizeGlossary, recapTask, sanitizeRecap } from '../public/js/lib/ai-tasks.js';
+
+export async function generateNotes(p) {
+  const { data, model, usage } = await askJson({ model: MODEL(), ...notesTask(p) });
+  return { model, usage, notes: sanitizeNotes(data, p.cues.length) };
+}
+
+export async function generateLanguage(p) {
+  const { data, model, usage } = await askJson({ model: MODEL(), ...languageTask(p) });
+  return { model, usage, language: sanitizeLanguage(data, p.cues) };
+}
+
+export async function generateGlossary(p) {
+  const { data, model } = await askJson({ model: MODEL(), ...glossaryTask(p) });
+  return { model, terms: sanitizeGlossary(data, p.existing || []) };
+}
+
+export async function generateRecap(p) {
+  const { data, model } = await askJson({ model: MODEL(), ...recapTask(p) });
+  const recap = sanitizeRecap(data, p.cues[0].i, p.cues.at(-1).i);
+  if (!recap) throw new AiError('bad_json', '模型没有返回有效的讲解', 502);
+  return { model, recap };
+}
+
+export { sanitizeNotes, sanitizeLanguage };

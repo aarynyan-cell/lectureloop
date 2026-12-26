@@ -1,0 +1,1 @@
+{"version":"0.3.0","features":["quota-queue","resumable-long-lessons","bounded-retry","ollama-local"]}
