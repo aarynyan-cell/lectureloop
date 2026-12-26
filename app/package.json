@@ -1,6 +1,6 @@
 {
   "name": "lectureloop",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "LectureLoop — 外语课堂、在线视频与口语对话的磁带学习工作台",
   "type": "module",

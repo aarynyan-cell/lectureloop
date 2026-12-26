@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 — 2026-12-26
+
+- Fix connecting the hosted original demo after Cloudflare canonicalizes `.html` URLs. Validate the actual pathname so query/hash text cannot masquerade as a demo page.
+- Verified the reloaded extension with a real short recording stopped before the automatic segmentation threshold: final audio submitted, transcript persisted through refresh, reconnection and sentence replay succeeded.
+- Added regression coverage for clean demo URLs, ordinary video pages and workspace URL lookalikes.
+
 ## 0.4.0 — 2026-12-26
 
 - Three modes share a consistent workspace, material library, phrasebook, journal and grouped settings; cassette visuals adapted from the author's OoFR main site.

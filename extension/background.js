@@ -1,5 +1,15 @@
 // No host permissions or keys. One explicitly selected source tab + one bound workspace tab.
 const APPS = ['https://lt.multape.workers.dev/', 'http://127.0.0.1:8787/'];
+function isVideoPage(value) {
+  try {
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol)) return false;
+    const workspace = APPS.find((app) => { const root = new URL(app); return url.origin === root.origin && url.pathname.startsWith(root.pathname); });
+    // Workers canonicalizes /watch-demo.html to /watch-demo. Match the pathname,
+    // not query/hash text, so a workspace URL cannot masquerade as the demo.
+    return !workspace || /^watch-demo(?:\.html)?\/?$/.test(url.pathname.slice(new URL(workspace).pathname.length));
+  } catch { return false; }
+}
 let session = null, port = null;
 const ready = chrome.storage.session.get('watchSession').then((r) => { session = r.watchSession || null; });
 const save = () => chrome.storage.session.set({ watchSession: session });
@@ -16,7 +26,7 @@ async function stop() {
 async function connect(m) {
   if (!APPS.includes(m.app)) throw new Error('工作区地址不受支持');
   const tab = await chrome.tabs.get(m.tabId);
-  if (!/^https?:/.test(tab.url || '') || APPS.some((u) => tab.url.startsWith(u) && !tab.url.includes('/watch-fixture') && !tab.url.includes('/watch-demo.html'))) throw new Error('请切换到视频所在的网页再连接');
+  if (!isVideoPage(tab.url)) throw new Error('请切换到视频所在的网页再连接');
   await stop();
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
   const info = await chrome.tabs.sendMessage(tab.id, { type: 'PROBE' }, { frameId: 0 });
