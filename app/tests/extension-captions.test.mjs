@@ -51,3 +51,9 @@ test('reconnecting from an old saved position cannot hide new live captions befo
  h.call({type:'CAPTIONS',live:true,since:10,cues:[{id:'fresh',source:'asr',start:11,end:14,text:'New speech.'}]});h.tick();
  assert.equal(h.overlay().style.display,'none','an older workspace message cannot undo a real forward seek');
 });
+test('video captions gain speaker labels without delaying or replacing bilingual text',()=>{
+ const h=harness();h.call({type:'ATTACH'});h.video.currentTime=2;
+ const cue={id:'a',start:1,end:3,text:'Original line',translation:'原句'};
+ h.call({type:'CAPTIONS',cues:[cue]});h.tick();assert.equal(h.overlay().shadow.getElementById('original').textContent,'Original line');
+ h.call({type:'CAPTIONS',cues:[{...cue,speaker:'A · Teacher'}]});h.tick();assert.equal(h.overlay().shadow.getElementById('original').textContent,'A · Teacher · Original line');assert.equal(h.overlay().shadow.getElementById('translation').textContent,'原句');
+});

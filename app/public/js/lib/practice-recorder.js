@@ -18,13 +18,13 @@ export class PracticeRecorder {
         this.micNode.connect(this.dest); this.partnerNode.connect(this.dest); input = this.dest.stream;
         await this.ctx.resume();
       }
-      this.session = new LiveSession({ lang: this.language, source: 'mic', inputStream: input, recognize: this.transcribe,
+      this.session = new LiveSession({ recordingId:this.recordingId, lang: this.language, source: 'mic', inputStream: input, recognize: this.transcribe,
         onFinal: (c) => this.onTurn({ ...c, role: this.mode === 'room' ? 'unknown' : 'self' }),
         onInterim: (text) => this.onStatus({ interim: text }), onStatus: (status) => this.onStatus({ recognition: status }),
-        onError: (error) => this.onStatus({ error: `语音识别暂停（${error}），录音继续保存在本机；结束后可导入对话文字。` }),
+        onError: (error) => this.onStatus(this.session?.paused?{phase:'paused',error:'录音已暂停：'+error}:{error:`语音识别暂停（${error}），录音继续保存在本机；结束后可导入对话文字。`}),
       });
       await this.session.start();
-      this.session.rec.ondataavailable = (event) => {
+      if(!this.recordingId) this.session.rec.ondataavailable = (event) => {
         if (!event.data?.size) return;
         const seq = this.seq++;
         this.pendingAudio = this.pendingAudio.then(() => this.onAudio(event.data, seq)).catch((error) => { this.onStatus({ error: '录音保存失败：' + error.message }); this.pause(); });

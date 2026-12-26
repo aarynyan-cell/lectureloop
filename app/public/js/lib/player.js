@@ -1,5 +1,6 @@
 // 播放器：三种引擎（录音 / TTS 逐句朗读 / 静音计时器）+ 控制器（倍速、A-B 循环、逐句重复、按句跳转）。
 // 控制器用 requestAnimationFrame 轮询时间（比 timeupdate 精确得多，循环边界误差 < 50ms）。
+import { SegmentedEngine } from './segmented-player.js';
 import { cueAt } from './text.js';
 import { clamp } from './util.js';
 import { pickVoice, chunkForTts } from './voices.js';
@@ -124,14 +125,14 @@ export class Player {
   on(evt, fn) { (this.listeners[evt] ||= new Set()).add(fn); return () => this.listeners[evt].delete(fn); }
   emit(evt, v) { this.listeners[evt]?.forEach((f) => f(v)); }
   get state() {
-    return { playing: !!this.engine?.playing, rate: this.rate, loop: this.loop, engine: this.engine?.kind, duration: this.duration, sentenceN: this.sentenceN, ttsOk: this.ttsOk, hasAudio: !!this.blob };
+    return { playing: !!this.engine?.playing, rate: this.rate, loop: this.loop, engine: this.engine?.kind, duration: this.duration, sentenceN: this.sentenceN, ttsOk: this.ttsOk, hasAudio: !!(this.blob || this.recordingId) };
   }
   get time() { return this.engine?.time ?? 0; }
 
   /** tts: { mode:'auto'|'on'|'off', voice?:string }——见 voices.js；没有合适的语音时 ttsOk=false，改用静音计时 */
-  async load({ cues, duration, blob = null, lang = 'en', engine = null, tts = {} }) {
+  async load({ cues, duration, blob = null, recordingId = null, lang = 'en', engine = null, tts = {} }) {
     this.dispose();
-    this.cues = cues; this.duration = duration; this.blob = blob; this.lang = lang;
+    this.cues = cues; this.duration = duration; this.blob = blob; this.recordingId = recordingId; this.lang = lang;
     this.ttsPrefs = tts;
     this.ttsVoice = null;
     if (await voicesReady()) this.ttsVoice = pickVoice(speechSynthesis.getVoices(), lang, tts).voice;
@@ -142,15 +143,16 @@ export class Player {
     this._tick(false);
   }
   async _makeEngine(kind) {
-    const want = kind || (this.blob ? 'audio' : this.ttsOk ? 'tts' : 'clock');
+    const want = kind || ((this.blob || this.recordingId) ? 'audio' : this.ttsOk ? 'tts' : 'clock');
     const t = this.engine?.time ?? 0;
     this.engine?.dispose();
     let e;
-    if (want === 'audio' && this.blob) { e = new AudioEngine(this.blob, this.duration); await e.ready(); this.duration = e.duration || this.duration; }
+    if (want === 'audio' && this.recordingId) { e = new SegmentedEngine(this.recordingId, this.duration); await e.ready(); if(!e.segments.length && this.blob){e.dispose();e=new AudioEngine(this.blob,this.duration);await e.ready();} this.duration = e.duration || this.duration; }
+    else if (want === 'audio' && this.blob) { e = new AudioEngine(this.blob, this.duration); await e.ready(); this.duration = e.duration || this.duration; }
     else if (want === 'tts' && this.ttsOk) e = new TtsEngine(this.cues, this.lang, this.duration, this.ttsVoice);
     else e = new ClockEngine(this.duration);
     e.setRate(this.rate);
-    this.engine = e;
+    this.engine = e; e.onUpdate=()=>{this._tick(false);this.emit('state',this.state);};
     if (t) e.seek(t);
   }
   /** 纠错 / 校准 / 编辑后更新句子与时长，无需重载引擎 */
@@ -161,6 +163,10 @@ export class Player {
     this.curCue = -1;
     this._tick(false);
     this.emit('state', this.state);
+  }
+  updateRecording(record) {
+    if (!(this.engine instanceof SegmentedEngine)) return;
+    this.engine.setRecording(record);this.duration=this.engine.duration;this.emit('state',this.state);
   }
   async useEngine(kind) {
     const was = this.engine?.playing;

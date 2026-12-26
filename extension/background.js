@@ -11,6 +11,7 @@ function isVideoPage(value) {
   } catch { return false; }
 }
 let session = null, port = null;
+const recordingAcks=new Set();
 let startupAudio = [], waitingForWorkspace = false;
 const ready = chrome.storage.session.get('watchSession').then((r) => { session = r.watchSession || null; });
 const save = () => chrome.storage.session.set({ watchSession: session });
@@ -21,7 +22,7 @@ async function stop() {
   await offscreen({ type: 'STOP_CAPTURE', flush: !!port });
   await source({ type: 'DETACH' });
   send({ type: 'DISCONNECTED' });
-  startupAudio = []; waitingForWorkspace = false;
+  startupAudio = []; recordingAcks.clear(); waitingForWorkspace = false;
   port?.disconnect(); port = null; session = null; await save();
   await chrome.action.setBadgeText({ text: '' });
 }
@@ -70,9 +71,12 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     }
     if (sender.url === chrome.runtime.getURL('offscreen.html') && session) {
       if (m.type === 'CAPTURE_STATUS') send({ type: 'CAPTURE_STATUS', level: Math.min(1, Math.max(0, Number(m.level) || 0)), buffered: Math.min(20, Math.max(0, Number(m.buffered) || 0)) });
-      if (m.type === 'AUDIO') {
-        if (port) send(m);
-        else if (waitingForWorkspace && startupAudio.length < 2) startupAudio.push(m);
+      if (m.type === 'AUDIO' || m.type === 'RECORD_AUDIO') {
+        if (port) {
+          if(m.type==='RECORD_AUDIO'){if(recordingAcks.size>=8){await offscreen({type:'STOP_CAPTURE'});session.capture=false;await save();send({type:'CAPTURE_STOPPED'});send({type:'ERROR',error:'录音保存积压，采集已停止。请检查浏览器存储空间后重新开始。'});return;}recordingAcks.add(m.id);}
+          send(m);
+        }
+        else if (waitingForWorkspace && startupAudio.length < 4 && startupAudio.filter(x=>x.type===m.type).length<2) startupAudio.push(m);
         else { await offscreen({ type: 'STOP_CAPTURE' }); session.capture = false; session.captureError = '字幕页连接超时，听写已停止。请回视频页通过扩展重新开始。'; await save(); }
       }
       if (m.type === 'CAPTURE_ERROR') { session.capture = false; session.captureError = String(m.error || '音频采集已结束'); await save(); send({ type: 'CAPTURE_STOPPED' }); send({ type: 'ERROR', error: session.captureError }); await chrome.action.setBadgeText({ text: 'ON' }); }
@@ -93,12 +97,13 @@ chrome.runtime.onConnectExternal.addListener((p) => {
       send({ type: 'CONNECTED', title: session.title, url: session.url, capture: session.capture });
       if (session.player) send(session.player);
       waitingForWorkspace = false;
-      for (const audio of startupAudio) send(audio);
+      for (const audio of startupAudio) {if(audio.type==='RECORD_AUDIO')recordingAcks.add(audio.id);send(audio);}
       startupAudio = [];
       if (session.captureError) send({ type: 'ERROR', error: session.captureError });
       return;
     }
     if (port !== p || !session) return;
+    if(m.type==='RECORD_SAVED'&&typeof m.id==='string')recordingAcks.delete(m.id);
     if (m.type === 'COMMAND' && ['play', 'pause', 'seek', 'replay', 'rate'].includes(m.command)) {
       try { await chrome.tabs.sendMessage(session.sourceTab, m, { frameId: 0 }); }
       catch { send({ type: 'ERROR', error: '播放器未收到操作，请回到视频页通过扩展重新连接。' }); }

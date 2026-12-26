@@ -11,6 +11,7 @@ import { usePref, Splitter, PaneHead, Toc, useListScroll } from '../components/p
 import { byTime, recapTitle, clampWidth, clampRatio, widthFromPointer, ratioFromPointer } from '../lib/panes.js';
 import { rangeLabel } from '../lib/recap.js';
 import { Modal, LANGS, useHotkeys } from '../components/ui.js';
+import { SpeakerPanel, SpeakerBadge } from '../components/speakers.js';
 import { NewCourse } from './library.js';
 
 export const STATUS = { listening: '● 识别中', reconnecting: '重连中…', network: '网络波动，重试中', paused: '已暂停', 'demo-end': '演示结束，可点“结束并归档”', 'no-asr': '仅录音' };
@@ -39,10 +40,11 @@ const words = (text) => text.split(WORD).map((t, i) => (i % 2 ? html`<span class
 
 function Lines({ targets }) {
   const lines = useLive((s) => s.lines);
+  const recordingId=useLive(s=>s.recordingId);
   const n = lines.length;
   return html`${lines.map((l, k) => html`<div class=${'ln' + (k < n - 2 ? ' old' : '') + (l.ws ? ' ws' : '')} key=${l.id} data-k=${k}>
     <span class="ts mono" title=${l.ws ? 'Whisper 已校对这句' : ''}>${fmtTime(l.start)}${l.ws ? ' ✓' : ''}</span>
-    <div class="o">${words(l.text)}</div>
+    <div class="o"><${SpeakerBadge} recordingId=${recordingId} cue=${l} editable=${false}/> ${words(l.text)}</div>
     ${targets.map((t, i) => (l.tr?.[t] ? html`<div class=${'tr' + (i ? ' tr2' : '')} style="font-size:.62em">${l.tr[t]}</div>` : ''))}
   </div>`)}`;
 }
@@ -246,7 +248,7 @@ export function Live({ route }) {
   async function recoverDraft() {
     const d = draft;
     if (!getCourse(d.courseId)) { toast('草稿所属课程已不存在', { kind: 'warn' }); return; }
-    const lesson = await actions.saveLive({ courseId: d.courseId, title: d.title, srcLang: d.lang, cues: d.lines, marks: d.marks || [], notes: d.notes || [], recaps: d.recaps || [], blob: null, duration: d.lines.at(-1)?.end || 0 });
+    const lesson = await actions.saveLive({ recordingId:d.recordingId, courseId: d.courseId, title: d.title, srcLang: d.lang, cues: d.lines, marks: d.marks || [], notes: d.notes || [], recaps: d.recaps || [], blob: null, duration: d.duration || d.lines.at(-1)?.end || 0 });
     await actions.clearLiveDraft();
     setDraft(null);
     navigate(lessonUrl(lesson.id));
@@ -268,7 +270,8 @@ export function Live({ route }) {
   };
   const f = settings.float || {};
 
-  return html`<div class="live">
+  return html`<div class="live session-shell">
+    <div class="session-heading"><div class="eyebrow">LISTEN · RECORD · REVIEW</div><h1>上课工作台</h1><p class="small muted">录音与字幕一起保存，结束后直接回听。</p></div>
     <div class="live-bar">
       <label class="row small">课程
         <select value=${running ? L.courseId : courseId} disabled=${running} onChange=${(e) => { if (e.target.value === '__new') { setNewCourse(true); return; } setCourseId(e.target.value); const c = getCourse(e.target.value); if (c) setLang(c.srcLang); }}>
@@ -301,8 +304,9 @@ export function Live({ route }) {
       <span class="right small muted">${running ? `${L.lines.length} 句 · ${L.marks} 个卡点 · 切换页面不会中断录音` : ''}</span>
     </div>
 
+    <${SpeakerPanel} recordingId=${L.recordingId}/>
     ${draft && !running ? html`<div class="banner warn">发现上次未归档的课堂草稿（${draft.lines.length} 句，${new Date(draft.ts).toLocaleString()}）。
-      <button class="btn sm" onClick=${recoverDraft}>恢复为课时（无录音）</button><button class="btn sm ghost" onClick=${() => { actions.clearLiveDraft(); setDraft(null); }}>丢弃</button></div>` : ''}
+      <button class="btn sm" onClick=${recoverDraft}>恢复已保存的课时</button><button class="btn sm ghost" onClick=${() => { actions.clearLiveDraft(); setDraft(null); }}>丢弃</button></div>` : ''}
 
     ${!running ? html`<div class="stage"><div class="card" style="max-width:640px;margin:auto;font-size:15px">
         <h2>课中：听懂当下，标记卡点</h2>

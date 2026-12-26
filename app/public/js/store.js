@@ -1,3 +1,4 @@
+import { removeRecording } from './lib/recordings.js';
 // 应用状态 + 动作。所有写入走这里：先写 IndexedDB，成功后更新内存并通知订阅者。
 import { useState, useEffect, useRef } from './h.js';
 import { db, openDb, exportAll, importAll, clearAll } from './db.js';
@@ -198,7 +199,7 @@ export const actions = {
   },
 
   /** 实时课堂归档 */
-  async saveLive({ courseId, title, srcLang, cues, marks, notes = [], recaps = [], blob, mime, duration, whisper = null }) {
+  async saveLive({ recordingId = null, courseId, title, srcLang, cues, marks, notes = [], recaps = [], blob, mime, duration, whisper = null }) {
     const id = uid('l_');
     const course = getCourse(courseId);
     const list = cues.map((c, i) => ({ ...c, i }));
@@ -206,7 +207,7 @@ export const actions = {
     const parts = titleParts(list, segmentParts(list, { target: 500, min: 300, max: 900, tail: 80 }));
     const lesson = {
       id, courseId, title: title || '实时课堂', date: new Date().toISOString().slice(0, 10), srcLang, duration: Math.max(duration, list.at(-1)?.end || 0),
-      timeline: 'real', hasAudio: !!blob, audioMime: mime || '', parts, anchors: [], sourceName: 'live', createdAt: Date.now(),
+      timeline: 'real', recordingId, hasAudio: !!(blob || recordingId), audioMime: mime || '', parts, anchors: [], sourceName: 'live', createdAt: Date.now(),
       ...(whisper ? { whisper } : {}),            // { model, refined, at }：这节课的字幕有一部分是 Whisper 校对过的
       stats: { sentences: list.length, words: list.reduce((s, c) => s + c.text.split(/\s+/).length, 0) },
       // 课中已经自动改过的（fx）= 已采纳的纠错；其余照常扫描成待确认建议
@@ -239,6 +240,7 @@ export const actions = {
   async mergePart(lessonId, partId) { const l = getLesson(lessonId); const parts = mergeWithPrev(l.parts, partId); if (parts) await putLesson({ ...l, parts, partsEdited: true }); return !!parts; },
   async splitPart(lessonId, cueIdx) { const l = getLesson(lessonId); const parts = splitAt(l.parts, cueIdx); if (!parts) return null; await putLesson({ ...l, parts, partsEdited: true }); return parts.find((p) => p.startCue === cueIdx).id; }, // 返回新片段的 id
   async deleteLesson(id, { silent } = {}) {
+    await removeRecording(getLesson(id)?.recordingId);
     await db.del('lessons', id); await db.del('transcripts', id); await db.del('audio', id);
     tcache.delete(id);
     const mine = state.clips.filter((c) => c.lessonId === id);
@@ -258,7 +260,7 @@ export const actions = {
       else estimateTimeline(cues, { duration });
       await saveCues(lessonId, cues);
     }
-    await putLesson({ ...lesson, hasAudio: true, audioMime: file.type, duration: duration || lesson.duration });
+    await putLesson({ ...lesson, recordingId:null, hasAudio: true, audioMime: file.type, duration: duration || lesson.duration });
     requestPersist();
   },
 

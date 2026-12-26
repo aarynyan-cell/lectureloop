@@ -2,8 +2,12 @@
 import { html, useState, useEffect, useMemo, useRef } from '../h.js';
 import { useStore, actions, getCues, toast, navigate, ttsPrefsFor } from '../store.js';
 import { Player } from '../lib/player.js';
+import { importRecordingFile } from '../lib/recordings.js';
+import { uid } from '../lib/util.js';
 import { readAudioDuration } from '../lib/importers.js';
 import { fmtDuration, fmtTime } from '../lib/util.js';
+import { SeriesPicker } from '../components/series-picker.js';
+import { SpeakerPanel } from '../components/speakers.js';
 import { Transcript } from '../components/transcript.js';
 import { Timeline } from '../components/timeline.js';
 import { PlayerBar } from '../components/playerbar.js';
@@ -55,14 +59,14 @@ export function Lesson({ route }) {
       const cs = await getCues(id);
       const audio = lesson.hasAudio ? await actions.getAudio(id) : null;
       if (dead) return;
-      await player.load({ cues: cs, duration: lesson.duration, blob: audio?.blob || null, lang: lesson.srcLang, tts: ttsPrefsFor(lesson.srcLang) });
+      await player.load({ cues: cs, duration: lesson.duration, blob: audio?.blob || null, recordingId:lesson.recordingId, lang: lesson.srcLang, tts: ttsPrefsFor(lesson.srcLang) });
       if (dead) { player.dispose(); return; }
       setCues(cs);
       if (focusCue != null) player.seekCue(focusCue);
       else if (route.query.t) player.seek(+route.query.t);
     })();
     return () => { dead = true; player.dispose(); };
-  }, [id, lesson?.hasAudio]);
+  }, [id, lesson?.hasAudio,lesson?.recordingId]);
 
   // 转录被改写（纠错 / 编辑 / 校准）后刷新
   useEffect(() => {
@@ -131,6 +135,7 @@ export function Lesson({ route }) {
     else if (k === 'Escape') { player.clearLoop(); window.__loopA = null; }
   };
 
+  async function identifySpeakers(){try{const audio=await actions.getAudio(id);if(!audio?.blob){toast('请先录制或绑定本地音频');return;}const recordingId=lesson.recordingId||uid('r_');await actions.updateLesson(id,{recordingId});await importRecordingFile(recordingId,audio.blob);toast('音频已分段，说话人后台识别中');}catch(e){toast(e.message,{kind:'warn'});}}
   const [tlLabel, tlTone] = TL[lesson.timeline] || TL.estimated;
   const pending = (lesson.corrections || []).filter((c) => c.state === 'pending').length;
   const needNotes = !lesson.notes || lesson.notes.source === 'none';
@@ -143,7 +148,7 @@ export function Lesson({ route }) {
     toast(`已绑定录音（${fmtTime(d)}）。接下来用 ⚓ 校准几处位置。`);
   }
 
-  return html`<div class="studio">
+  return html`<div class="studio session-shell">
     <div class="studio-head">
       <div class="crumbs"><a href="#/library">课程库</a><span>›</span><a href=${'#/course/' + lesson.courseId}>${course?.name}</a><span>›</span><span>${lesson.title}</span></div>
       <div class="row wrap" style="margin-top:4px">
@@ -153,11 +158,13 @@ export function Lesson({ route }) {
         <button class=${'badge ' + tlTone} style="border:0;cursor:pointer" onClick=${() => setCalib(true)} title="点击了解如何校准">${tlLabel}${lesson.anchors?.length ? ` · ${lesson.anchors.length} 锚点` : ''}</button>
         <span class=${'badge ' + (lesson.hasAudio ? 'ok' : '')}>${lesson.hasAudio ? '🔊 有录音' : '无录音'}</span>
         ${lesson.sample ? html`<span class="badge">示例</span>` : ''}
-        ${lesson.hasAudio ? html`<button class=${'btn sm' + (lesson.whisper ? ' ok' : '')} id="whisper-open" title="用 Groq 的 Whisper 重新转写这节课的录音，让字幕更准确（可还原）" onClick=${() => setWhisper(true)}>${lesson.whisper ? `✓ Whisper（${lesson.whisper.refined} 句）` : '🎧 Whisper 重新转写'}</button>` : ''}
+        ${lesson.hasAudio && !lesson.recordingId ? html`<button class=${'btn sm' + (lesson.whisper ? ' ok' : '')} id="whisper-open" title="用 Groq 的 Whisper 重新转写这节课的录音，让字幕更准确（可还原）" onClick=${() => setWhisper(true)}>${lesson.whisper ? `✓ Whisper（${lesson.whisper.refined} 句）` : '🎧 Whisper 重新转写'}</button>` : ''}
+        ${lesson.hasAudio&&!lesson.recordingId?html`<button class="btn sm" onClick=${identifySpeakers}>区分说话人</button>`:''}
         <a class="btn sm right" href=${'#/practice?source=lesson&id=' + lesson.id}>用来练口语</a>
         <button class="btn sm" onClick=${() => navigate('/drill')}>🎧 精听训练</button>
       </div>
     </div>
+    <${SeriesPicker} mode="classroom" value=${lesson.courseId} onChange=${id=>actions.moveLessons([lesson.id],id)}/><${SpeakerPanel} recordingId=${lesson.recordingId} onPrepare=${identifySpeakers}/>
     ${showBanner && html`<div class="banner">
       <b>🧹 课后整理</b>
       ${pending > 0 && html`<button class="btn sm" onClick=${() => setTab('language')}>① 术语纠错 ${pending} 项待确认</button>`}

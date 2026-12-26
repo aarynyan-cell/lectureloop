@@ -12,3 +12,12 @@ Upstream: https://github.com/preactjs/preact · https://github.com/developit/htm
 
 - Cassette artwork and visual tokens are adapted from the author's [OoFR / MulTape main site](https://aarynyan-cell.github.io/OoFR/) (`v2/src/ui/Cassette.tsx` and `v2/src/styles/tokens.css`), reused with the author's explicit permission. No external fonts or film assets are bundled.
 - The video demonstration contains original dialogue and locally synthesized speech, with no music or third-party film footage.
+
+## Optional local speaker service
+
+Downloaded separately by the startup script; no model weights are bundled in the source or extension ZIP.
+
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx): Apache-2.0; CPU inference runtime.
+- `sherpa-onnx-pyannote-segmentation-3-0/model.int8.onnx`: upstream package retains the MIT license, Copyright 2022 CNRS; its LICENSE is extracted alongside the weights. [Model releases](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-segmentation-models).
+- `nemo_en_titanet_small.onnx`: ONNX conversion distributed in [sherpa-onnx speaker releases](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models). The [NVIDIA TitaNet-S model card](https://catalog.ngc.nvidia.com/orgs/nvidia/nemo/models/titanet_small) specifies the NeMo Toolkit license; consult that upstream model card for applicable terms.
+- NumPy: BSD-3-Clause. imageio-ffmpeg: BSD-2-Clause; its platform FFmpeg executable has separate FFmpeg licensing. Dependencies retain their included license notices.

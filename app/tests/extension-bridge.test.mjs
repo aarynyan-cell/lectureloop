@@ -34,3 +34,13 @@ test('slow workspace startup buffers at most two audio segments and reports capt
  await call({type:'CAPTURE_ERROR',error:'track ended'},chrome.runtime.getURL('offscreen.html'));
  assert.ok(forwarded.some(m=>m.type==='CAPTURE_STOPPED'));assert.ok(forwarded.some(m=>m.type==='ERROR'&&m.error==='track ended'));port.disconnect();
 });
+test('unacknowledged archive blocks are bounded and acknowledgements release backpressure',async()=>{
+ let onMessage,onConnect;const forwarded=[];const session={sourceTab:1,appTab:2,app:'https://lt.multape.workers.dev/',token:'archive-test',capture:true};
+ const chrome={storage:{session:{get:async()=>({watchSession:session}),set:async()=>{}}},tabs:{sendMessage:async()=>{},onRemoved:{addListener(){}}},runtime:{getURL:p=>'chrome-extension://test/'+p,sendMessage:async()=>({ok:true}),onMessage:{addListener:fn=>onMessage=fn},onConnectExternal:{addListener:fn=>onConnect=fn}},action:{setBadgeText:async()=>{}}};
+ vm.runInNewContext(code,{chrome,URL,setTimeout,clearTimeout,crypto});
+ let receive,disconnect;const port={sender:{tab:{id:2},url:session.app},onMessage:{addListener:fn=>receive=fn},onDisconnect:{addListener:fn=>disconnect=fn},postMessage:m=>forwarded.push(m),disconnect:()=>disconnect?.()};onConnect(port);await receive({type:'HELLO',session:session.token});
+ const block=id=>new Promise(resolve=>onMessage({type:'RECORD_AUDIO',id,data:'wav'},{url:chrome.runtime.getURL('offscreen.html')},resolve));
+ for(let i=0;i<8;i++)await block('b'+i);assert.equal(session.capture,true);
+ await receive({type:'RECORD_SAVED',id:'b0'});await block('b8');assert.equal(session.capture,true);
+ await block('b9');assert.equal(session.capture,false);assert.equal(forwarded.filter(x=>x.type==='RECORD_AUDIO').length,9);assert.ok(forwarded.some(x=>x.type==='ERROR'&&/保存积压/.test(x.error)));port.disconnect();
+});

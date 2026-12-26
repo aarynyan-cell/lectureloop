@@ -36,3 +36,9 @@ Run `npm test` from `app` for key-free unit tests. See [deployment](DEPLOY.md), 
 [Speaking practice](SPEAKING.md) exports instructions and selected material for external AI or human conversations. Record the microphone and optionally a shared tab, or import text chat with speaker labels. Reports cite learner utterances, while the journal visualizes practice activity rather than invented proficiency or pronunciation scores. Practice audio is saved in incremental local segments and included in full backups.
 
 Build the extension download with `npm --prefix app run package:extension`; the source is in `extension/`.
+
+## Local speakers and tape series (0.5.0)
+
+All three modes can label speakers A/B/C, with manual names, corrections and merges. Install Python and run `bash start-speakers.sh` (Windows: `start-speakers-windows.bat`). This optional CPU service processes saved audio locally; it is separate from ASR and Ollama. Captions arrive first. Recordings use 12-second PCM blocks (about 115 MB/hour), including silence, and play locally without the original video connection. Only recorded audio is available offline; video frames are not archived. Three-hour buffering is tested with synthetic data, not a three-hour live human session.
+
+The material library now groups tracks into tape series and searches titles, transcripts and translations across modes, with timestamp links. Unwatched dialogue is excluded from watch search. [Installation, privacy and limitations](LOCAL-SPEAKERS.md).

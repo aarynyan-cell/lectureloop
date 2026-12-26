@@ -26,7 +26,7 @@ import { claimRecording, releaseRecording } from './recording-lock.js';
 
 const demoCues = () => buildSeed().transcripts.find((t) => t.lessonId === 'l_seed_ml1').cues;
 
-const INITIAL = { phase: 'idle', source: 'mic', lang: 'en', courseId: '', title: '', targets: [], lines: [], notes: [], recaps: [], recapAt: 0, interim: '', marks: 0, status: '', trErr: null, flash: null, whisper: null };
+const INITIAL = { phase: 'idle', recordingId:null, source: 'mic', lang: 'en', courseId: '', title: '', targets: [], lines: [], notes: [], recaps: [], recapAt: 0, interim: '', marks: 0, status: '', trErr: null, flash: null, whisper: null };
 let state = { ...INITIAL };
 const subs = new Set();
 const set = (p) => { state = { ...state, ...p }; subs.forEach((f) => f(state)); };
@@ -71,7 +71,7 @@ export function useLive(sel = (s) => s) {
 const stripIds = () => state.lines.map(({ id, ...c }) => c);
 const stripNote = ({ loading, ...n }) => n;
 const doneRecaps = () => state.recaps.filter((r) => !r.loading && !r.error).map(stripNote);
-const saveDraft = () => (state.lines.length || state.notes.length) && actions.saveLiveDraft({ courseId: state.courseId, title: state.title, lang: state.lang, lines: stripIds(), marks, notes: state.notes.map(stripNote), recaps: doneRecaps(), ts: Date.now() });
+const saveDraft = () => (state.lines.length || state.notes.length || state.recordingId) && actions.saveLiveDraft({ recordingId:state.recordingId, duration:liveElapsed(), courseId: state.courseId, title: state.title, lang: state.lang, lines: stripIds(), marks, notes: state.notes.map(stripNote), recaps: doneRecaps(), ts: Date.now() });
 
 // ---------- 翻译队列 ----------
 // 每句提交后立即翻译；同时只有一个请求在途（保证顺序），在途期间新来的句子合并成下一批。
@@ -228,9 +228,10 @@ export const live = {
     glossary = (course?.glossary || []).map((g) => g.term);
     hints = courseHints(course, getState().settings);
     fixRules = getState().settings.liveFix === false || lang !== 'en' ? [] : liveRules(course);
-    set({ ...INITIAL, phase: 'starting', source: o.source, lang, courseId: o.courseId, title: o.title, targets: o.targets.filter((t) => t !== lang).slice(0, 2) });
+    const recordingId=o.source==='demo'?null:uid('r_');
+    set({ ...INITIAL, recordingId, phase: 'starting', source: o.source, lang, courseId: o.courseId, title: o.title, targets: o.targets.filter((t) => t !== lang).slice(0, 2) });
     const s = new LiveSession({
-      lang, source: o.source, demoCues: o.source === 'demo' ? demoCues() : null, demoSpeed: o.demoSpeed || 2.2,
+      recordingId, lang, source: o.source, demoCues: o.source === 'demo' ? demoCues() : null, demoSpeed: o.demoSpeed || 2.2,
       onInterim: (t) => set({ interim: t }), onFinal, onStatus: (st) => set({ status: st }),
       onError: (code) => { set({ status: 'error' }); toast(`语音识别出错（${code}）。可改用“演示课堂”或导入转录。`, { kind: 'warn', ms: 9000 }); },
     });
@@ -283,15 +284,15 @@ export const live = {
     const s = ses;
     ses = null;
     detach();
-    const { blob, mime, duration } = await s.stop();
+    const { blob, mime, duration, recordingId } = await s.stop();
     releaseRecording('classroom');
     lastLog = s.log;
     const { lines, courseId, title, lang, source, notes } = state;
     const m = marks;
     marks = [];
     let lesson = null;
-    if (lines.length) {
-      lesson = await actions.saveLive({ courseId, title: title.trim() || '实时课堂', srcLang: lang, cues: lines.map(({ id, ...c }) => c), marks: m, notes: notes.map(stripNote), blob: source === 'demo' ? null : blob, mime, duration, recaps: doneRecaps(), whisper: wsum });
+    if (lines.length || recordingId) {
+      lesson = await actions.saveLive({ recordingId, courseId, title: title.trim() || '实时课堂', srcLang: lang, cues: lines.map(({ id, ...c }) => c), marks: m, notes: notes.map(stripNote), blob: source === 'demo' ? null : blob, mime, duration, recaps: doneRecaps(), whisper: wsum });
     }
     liveGeneration++;
     await actions.clearLiveDraft();

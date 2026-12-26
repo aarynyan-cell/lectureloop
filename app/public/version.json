@@ -1,5 +1,5 @@
 {
-  "version": "0.4.5",
+  "version": "0.5.0",
   "features": [
     "quota-queue",
     "resumable-long-lessons",
@@ -11,6 +11,10 @@
     "speaking-practice",
     "evidence-reports",
     "practice-journal",
-    "shared-mode-navigation"
+    "shared-mode-navigation",
+    "local-speaker-diarization",
+    "segmented-local-recordings",
+    "series-tape-library",
+    "cross-mode-search"
   ]
 }

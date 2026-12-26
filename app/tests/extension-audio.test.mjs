@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
+import {PCMBlocks} from '../public/js/lib/recording-core.js';
 import {Chunker,StreamingDownsampler,encodeWav} from '../public/js/lib/pcm.js';
-const code=(await readFile(new URL('../../extension/offscreen.js',import.meta.url),'utf8')).replace(/^import .*;\n/,'');
+const code=(await readFile(new URL('../../extension/offscreen.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
 const workletCode=await readFile(new URL('../../extension/audio-worklet.js',import.meta.url),'utf8');
 function harness(getMedia){
  let listener,processor,Processor,port;const sent=[],tracks=[];
@@ -25,7 +26,7 @@ function harness(getMedia){
  }
  const stream=()=>{const t={stop(){this.stopped=true;},stopped:false};tracks.push(t);return {getTracks:()=>[t]};};
  const chrome={runtime:{id:'test',getURL:path=>'chrome-extension://test/'+path,sendMessage:async m=>{sent.push(m);return {ok:true};},onMessage:{addListener:fn=>listener=fn}}};
- const context=vm.createContext({Chunker,StreamingDownsampler,encodeWav,AudioContext,AudioWorkletNode,Uint8Array,Math,crypto,btoa,setTimeout,clearTimeout,chrome,navigator:{mediaDevices:{getUserMedia:getMedia||(async()=>stream())}}});
+ const context=vm.createContext({PCMBlocks,Chunker,StreamingDownsampler,encodeWav,AudioContext,AudioWorkletNode,Uint8Array,Math,crypto,btoa,setTimeout,clearTimeout,chrome,navigator:{mediaDevices:{getUserMedia:getMedia||(async()=>stream())}}});
  vm.runInContext(code,context);
  return {sent,tracks,stream,chrome,call:m=>new Promise(resolve=>listener({...m,target:'offscreen'},{},resolve)),feed:(seconds,amplitude=.15,frames=128)=>{const frame=new Float32Array(frames).fill(amplitude);for(let n=0;n<Math.round(seconds*48000/frames);n++)processor.process([[frame]]);}};
 }
@@ -54,4 +55,8 @@ test('worklet flush preserves a partial PCM batch and accepts variable render bl
 test('invalidated extension runtime stops capture without an uncaught sendMessage exception',async()=>{
  const h=harness();await h.call({type:'START_CAPTURE',streamId:'synthetic'});await h.call({type:'PLAYER',player:{time:0,rate:1,paused:false}});
  h.chrome.runtime=undefined;assert.doesNotThrow(()=>h.feed(.2));await new Promise(r=>setImmediate(r));assert.ok(h.tracks.every(t=>t.stopped));
+});
+test('archival stream retains silence and sub-second tail separately from speech recognition',async()=>{
+ const h=harness();await h.call({type:'START_CAPTURE',streamId:'synthetic'});await h.call({type:'PLAYER',player:{time:20,rate:1.5,paused:false}});h.feed(.37,0,128);await h.call({type:'STOP_CAPTURE',flush:true});
+ assert.equal(h.sent.filter(m=>m.type==='AUDIO').length,0);const a=h.sent.filter(m=>m.type==='RECORD_AUDIO');assert.equal(a.length,1);assert.equal(a[0].start,20);assert.equal(a[0].rate,1.5);assert.ok(Math.abs(a[0].seconds-.37)<.01);
 });

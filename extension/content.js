@@ -47,15 +47,15 @@
     const r = video.getBoundingClientRect();
     overlay.style.display = active.length && r.width > 20 ? 'block' : 'none';
     overlay.style.left = `${Math.max(8, r.left + r.width * .1)}px`; overlay.style.top = `${Math.max(8, r.bottom - Math.min(150, r.height * .45))}px`; overlay.style.width = `${Math.max(100, r.width * .8)}px`;
-    const key = JSON.stringify([active.map((c) => [c.id, c.text, c.translation]), blind, delayed]);
-    if (key !== lastActive) { lastActive = key; shadow.getElementById('status').textContent = delayed ? '实时听写 · 最近识别' : ''; shadow.getElementById('original').textContent = blind ? '先听，再揭示' : active.map((c) => c.text).join('\n'); shadow.getElementById('translation').textContent = blind ? '' : active.map((c) => c.translation || '').filter(Boolean).join('\n'); }
+    const key = JSON.stringify([active.map((c) => [c.id, c.text, c.translation,c.speaker]), blind, delayed]);
+    if (key !== lastActive) { lastActive = key; shadow.getElementById('status').textContent = delayed ? '实时听写 · 最近识别' : ''; shadow.getElementById('original').textContent = blind ? '先听，再揭示' : active.map((c) => (c.speaker?c.speaker+' · ':'')+c.text).join('\n'); shadow.getElementById('translation').textContent = blind ? '' : active.map((c) => c.translation || '').filter(Boolean).join('\n'); }
   }
   chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (!globalThis.chrome?.runtime?.id || sender.id !== chrome.runtime.id) return;
     if (m.type === 'PROBE') { video = findVideo(); reply({ video: !!video, url: location.href, title: document.title.slice(0, 180) }); return; }
     if (m.type === 'ATTACH') { remove(); attached = true; video = findVideo(); timer = setInterval(tick, 150); tick(); }
     if (m.type === 'DETACH') remove();
-    if (m.type === 'CAPTIONS') { cues = m.cues.filter((c) => Number.isFinite(c.start) && Number.isFinite(c.end) && c.end > c.start).map((c) => ({ ...c, text: String(c.text || '').slice(0, 4000), translation: String(c.translation || '').slice(0, 4000) })); autoPause = !!m.autoPause; blind = !!m.blind; live = !!m.live;
+    if (m.type === 'CAPTIONS') { cues = m.cues.filter((c) => Number.isFinite(c.start) && Number.isFinite(c.end) && c.end > c.start).map((c) => ({ ...c, speaker:String(c.speaker||'').slice(0,200), text: String(c.text || '').slice(0, 4000), translation: String(c.translation || '').slice(0, 4000) })); autoPause = !!m.autoPause; blind = !!m.blind; live = !!m.live;
       // Reconnecting can briefly deliver the workspace's old saved position.
       // A seek floor in the video's future must not suppress all new live ASR.
       liveSince = Math.min(video?.currentTime || 0, Math.max(liveSince, Number(m.since) || 0));

@@ -1,6 +1,7 @@
+import { PCMBlocks } from './recording-core.js';
 import { Chunker, StreamingDownsampler, encodeWav } from './pcm.js';
 let ctx, stream, proc, source, mute, chunker, resampler, player = null, origin = 0, rate = 1, generation = 0, sequence = 0, run = crypto.randomUUID();
-let pending = Promise.resolve();
+let pending = Promise.resolve(), archive, archivePending=0;
 let lastMeter = 0, epoch = 0, flushRequest;
 const send = async (m) => {
   try {
@@ -21,19 +22,26 @@ async function stop(flush = false) {
   if (flush) await drainProcessor();
   flushRequest?.finish();
   if (proc) { proc.port.onmessage = null; proc.onprocessorerror = null; }
-  if (flush) { chunker?.flush(); await pending; }
+  if (flush) { chunker?.flush(); archive?.flush(); await pending; }
+  archive=null;
   generation++; run = crypto.randomUUID(); chunker = null; player = null;
   stream?.getTracks().forEach((t) => { t.onended = null; t.stop(); });
   source?.disconnect(); proc?.disconnect(); mute?.disconnect();
   await ctx?.close().catch(() => {}); ctx = stream = proc = source = mute = null;
 }
 function reset() {
-  if (chunker) chunker.flush();
+  if (chunker) chunker.flush(); archive?.flush();
   if (ctx) resampler = new StreamingDownsampler(ctx.sampleRate);
   origin = player?.time || 0; rate = player?.rate || 1;
   epoch++; proc?.port.postMessage({ type: 'RESET', epoch });
   const base = origin, speed = rate, gen = generation;
   const runId = run;
+  archive = new PCMBlocks(s=>{
+    if(archivePending>=8){send({type:'CAPTURE_ERROR',error:'录音保存积压，采集已停止，请检查字幕页连接'});stop().catch(()=>{});return;}
+    archivePending++;
+    const id=`${runId}-record-${sequence++}`;
+    pending=pending.catch(()=>{}).then(async()=>{if(gen!==generation)return;const bytes=new Uint8Array(await encodeWav(s.samples).arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));await send({type:'RECORD_AUDIO',id,start:s.start,seconds:s.seconds,rate:s.rate,data:btoa(binary)});}).finally(()=>archivePending--);
+  });archive.reset(base,speed);
   chunker = new Chunker({ minSec: 6, maxSec: 12, onSegment: (s) => {
     const id = `${runId}-${sequence++}`;
     pending = pending.catch(() => {}).then(async () => {
@@ -70,7 +78,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         if (data.type === 'FLUSHED') { if (data.id === flushRequest?.id) flushRequest.finish(); return; }
         if (gen !== generation || data.type !== 'PCM' || data.epoch !== epoch) return;
         const samples = data.samples, playing = player && !player.paused && !player.seeking && !player.missing;
-        if (playing) chunker?.feed(resampler.feed(samples));
+        if (playing) { const pcm=resampler.feed(samples); chunker?.feed(pcm); archive?.feed(pcm); }
         if (Date.now() - lastMeter >= 1000) { lastMeter = Date.now(); let energy = 0; if (playing) for (const x of samples) energy += x * x; send({ type: 'CAPTURE_STATUS', level: Math.sqrt(energy / samples.length), buffered: chunker?.sec || 0 }); }
       };
       proc.onprocessorerror = () => { send({ type: 'CAPTURE_ERROR', error: '音频处理模块停止，请通过扩展重新开始学习' }); stop().catch(() => {}); };

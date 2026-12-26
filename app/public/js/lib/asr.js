@@ -1,5 +1,6 @@
 // 实时听课：Web Speech 识别 + MediaRecorder 录音（时间零点 = 会话开始）+ 演示课堂（无需麦克风）。
 // 对外只暴露回调：onInterim(text) / onFinal({start,end,text,tr?}) / onStatus(code) / onError(code)。
+import { PCMRecorder } from './pcm-recorder.js';
 import { units } from './text.js';
 import { UtteranceTracker } from './utterance.js';
 
@@ -40,15 +41,18 @@ export class LiveSession {
     this._log('start', { src: this.source, lang: this.lang });
     if (this.source === 'demo') { this._demoNext(); this.onStatus?.('listening'); return; }
     // 麦克风录音
+    try {
     this.stream = this.inputStream || await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     this.mime = pickMime();
     this.rec = new MediaRecorder(this.stream, this.mime ? { mimeType: this.mime, audioBitsPerSecond: 64000 } : undefined);
-    this.rec.ondataavailable = (e) => e.data?.size && this.chunks.push(e.data);
+    this.rec.ondataavailable = (e) => !this.recordingId && e.data?.size && this.chunks.push(e.data);
+    if(this.recordingId){this.archive=new PCMRecorder({stream:this.stream,id:this.recordingId,elapsed:()=>this.elapsed(),onError:e=>{this.pause();this.onError?.(e.message);},onBlock:this.onAudioBlock});await this.archive.start();}
     this.t0 = performance.now();
     this.rec.start(5000);
     if (this.recognize !== false && asrSupported()) this._startRecognition();
     else this.onStatus?.('no-asr'); // 只录音，课后可导入转录/重转写
     this.onStatus?.('listening');
+    } catch (error) {await this.stop().catch(()=>{});throw error;}
   }
 
   _startRecognition() {
@@ -123,13 +127,14 @@ export class LiveSession {
     clearTimeout(this.timer);
     try { this.rec?.pause(); } catch { /* ignore */ }
     try { this.recog?.stop(); } catch { /* ignore */ }
-    this.tracker.flush();
+    this.tracker.flush(); this.archive?.pause();
     this.onStatus?.('paused');
   }
   resume() {
     if (!this.paused) return;
     this._log('resume');
     this.pausedTotal += performance.now() - this.pausedAt; this.pausedAt = null; this.paused = false;
+    this.archive?.resume();
     try { this.rec?.resume(); } catch { /* ignore */ }
     if (this.source === 'demo') this._demoNext(); else if (this.recognize !== false && asrSupported()) this._startRecognition();
     this.onStatus?.('listening');
@@ -150,7 +155,8 @@ export class LiveSession {
         this.rec.stop();
       });
     } else if (this.chunks.length) blob = new Blob(this.chunks, { type: this.mime || 'audio/webm' });
+    await this.archive?.stop();
     this.stream?.getTracks().forEach((t) => t.stop());
-    return { blob, mime: this.mime, duration };
+    return { blob: this.recordingId ? null : blob, mime: this.mime, duration, recordingId:this.recordingId };
   }
 }

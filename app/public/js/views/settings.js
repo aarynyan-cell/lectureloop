@@ -1,3 +1,4 @@
+import { SpeakerSettings } from '../components/speakers.js';
 import { OllamaSettings } from '../components/ollama-settings.js';
 import { requests } from '../lib/request-queue.js';
 import { html, useRef, useState, useEffect } from '../h.js';
@@ -270,7 +271,7 @@ export function Settings({ route }) {
   return html`<div class="page">
     <div class="page-head"><div><div class="eyebrow">YOUR WORKSPACE</div><h1>设置</h1><p class="muted small">让 LectureLoop 按你的习惯工作。</p></div></div>
     <div class="settings-layout">
-      <nav class="settings-nav" aria-label="设置分类">${[['general','通用偏好','语言与课堂行为'],['ai','AI 与模型','云端 API · Ollama'],['audio','声音与转写','朗读 · Whisper'],['data','数据与备份','存储 · 导入导出'],['about','关于与状态','服务状态 · 隐私']].map(([key,title,desc]) => html`<button class=${section === key ? 'on' : ''} aria-current=${section === key ? 'page' : undefined} onClick=${() => setSection(key)}><b>${title}</b><small>${desc}</small></button>`)}</nav>
+      <nav class="settings-nav" aria-label="设置分类">${[['general','通用偏好','语言与课堂行为'],['ai','AI 与模型','云端 API · Ollama'],['audio','声音与转写','说话人 · 朗读 · Whisper'],['data','数据与备份','存储 · 导入导出'],['about','关于与状态','服务状态 · 隐私']].map(([key,title,desc]) => html`<button class=${section === key ? 'on' : ''} aria-current=${section === key ? 'page' : undefined} onClick=${() => setSection(key)}><b>${title}</b><small>${desc}</small></button>`)}</nav>
       <div class="settings-content">
       <section class="settings-pane" hidden=${section !== 'about'}>
       <div class="card"><h2>服务状态</h2>
@@ -289,7 +290,7 @@ export function Settings({ route }) {
       <${OllamaSettings} config=${config} />
       <${ByokCard} config=${config} />
 
-      </section><section class="settings-pane" hidden=${section !== 'audio'}>
+      </section><section class="settings-pane" hidden=${section !== 'audio'}><${SpeakerSettings}/>
       <${VoiceCard} settings=${settings} />
       <${WhisperCard} settings=${settings} />
       </section><section class="settings-pane" hidden=${section !== 'general'}>

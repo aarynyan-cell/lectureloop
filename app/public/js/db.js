@@ -104,7 +104,7 @@ export async function exportAll() {
 
 /** Recordings belonging to lessons or durable speaking-practice sessions. */
 export function audioOwners(data) {
-  return new Set([...(data.lessons || []).map((l) => l.id), ...(data.kv || []).filter((r) => r.key?.startsWith('practice:session:')).flatMap((r) => (r.value?.audioKeys || []).filter((k) => typeof k === 'string' && k.startsWith('practice-')))]);
+  return new Set([...(data.kv||[]).filter(r=>r.key?.startsWith('recording:')).flatMap(r=>(r.value?.segments||[]).map(s=>s.key)),...(data.kv||[]).filter(r=>r.key?.startsWith('watch:episode:')).map(r=>r.value?.audioKey).filter(Boolean),...(data.lessons || []).map((l) => l.id), ...(data.kv || []).filter((r) => r.key?.startsWith('practice:session:')).flatMap((r) => (r.value?.audioKeys || []).filter((k) => typeof k === 'string' && k.startsWith('practice-')))]);
 }
 
 /**

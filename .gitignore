@@ -8,5 +8,10 @@ node_modules/
 e2e-out/
 coverage/
 *.zip
+.speaker-venv/
+.speaker-models/
+__pycache__/
 
 !app/public/downloads/LectureLoop-Extension.zip
+
+*.pyc

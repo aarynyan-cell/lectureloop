@@ -17,3 +17,5 @@ The workspace bridge is bound to the exact app tab, origin, source tab and a ran
 Known limits: top-level HTML5 video only in v0.4. Cross-origin embedded video should be opened on its original website. Custom captions outside TextTrack are not scraped. Captions in a video element's native fullscreen or Picture-in-Picture may not support overlay controls; use the website's container fullscreen or the workspace. DRM/capture restrictions are respected. This does not download films or bypass site protections.
 
 Source: https://github.com/aarynyan-cell/lectureloop · MIT
+
+Version 0.5.0 archives complete audio blocks in the bound workspace for local replay and optional local speaker analysis. The workspace acknowledges saved blocks; capture stops explicitly if saves accumulate. Speaker labels can update independently of caption text. Reload this extension and refresh the source video tab after upgrading. Audio recording is separate from Groq ASR; no API key is stored here.

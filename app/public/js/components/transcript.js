@@ -3,6 +3,7 @@ import { html, useState, useEffect, useRef, useMemo } from '../h.js';
 import { fmtTime } from '../lib/util.js';
 import { hideFillers, highlightParts, partOf } from '../lib/text.js';
 import { phraseRegex } from '../lib/glossary.js';
+import { SpeakerBadge } from './speakers.js';
 import { actions } from '../store.js';
 import { Hl, LANG_SHORT } from './ui.js';
 import { PartRenameDialog } from './dialogs.js';
@@ -25,12 +26,13 @@ function CueText({ cue, hide, query }) {
   return out;
 }
 
-function CueRow({ cue, stuck, trLang, showTr, hide, query, editing, canSplit, on }) {
+function CueRow({ recordingId, cue, stuck, trLang, showTr, hide, query, editing, canSplit, on }) {
   const tr = showTr && cue.tr?.[trLang];
   const [draft, setDraft] = useState(cue.text);
   return html`<div class=${'cue' + (stuck ? ' stuck' : '')} data-i=${cue.i}>
     <span class="t" title="从这里开始播放" onClick=${() => on.play(cue.i)}>${fmtTime(cue.start)}</span>
     <div>
+      <${SpeakerBadge} recordingId=${recordingId} cue=${cue}/>
       ${editing
         ? html`<input style="width:100%" autofocus value=${draft} onInput=${(e) => setDraft(e.target.value)}
             onKeyDown=${(e) => { if (e.key === 'Enter') on.saveEdit(cue.i, draft); if (e.key === 'Escape') on.cancelEdit(); }} onBlur=${() => on.saveEdit(cue.i, draft)} />`
@@ -140,7 +142,7 @@ export function Transcript({ lesson, cues, player, stuckSet, settings, focusCue,
           </span>
         </div>
         ${isOpen && p.summary ? html`<div class="small muted" style="padding:6px 8px 4px 22px">${p.summary}</div>` : ''}
-        ${isOpen ? cues.slice(p.startCue, p.endCue + 1).map((c) => html`<${CueRow} key=${c.i} cue=${c} stuck=${stuckSet.has(c.i)} trLang=${tlang} showTr=${showTr} hide=${hide} query=${query} editing=${editing === c.i} canSplit=${c.i > p.startCue} on=${handlers} />`) : ''}
+        ${isOpen ? cues.slice(p.startCue, p.endCue + 1).map((c) => html`<${CueRow} recordingId=${lesson.recordingId} key=${c.i} cue=${c} stuck=${stuckSet.has(c.i)} trLang=${tlang} showTr=${showTr} hide=${hide} query=${query} editing=${editing === c.i} canSplit=${c.i > p.startCue} on=${handlers} />`) : ''}
       </section>`;
     })}
     ${renaming && html`<${PartRenameDialog} part=${renaming} onSave=${(t) => on.renamePart(renaming.id, t)} onClose=${() => setRenaming(null)} />`}

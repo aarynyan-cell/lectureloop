@@ -7,6 +7,7 @@ import { Home } from './views/home.js';
 import { Live, RecTimer, finishLive } from './views/live.js';
 import { FloatingCaptions } from './components/floating.js';
 import { live, useLive } from './lib/live.js';
+import { Tapes } from './views/tapes.js';
 import { Library } from './views/library.js';
 import { Course } from './views/course.js';
 import { Lesson } from './views/lesson.js';
@@ -20,7 +21,7 @@ import { Watch } from './views/watch.js';
 import { Settings } from './views/settings.js';
 import { actions, toast } from './store.js';
 
-const VIEWS = { home: Home, live: Live, library: Library, course: Course, lesson: Lesson, drill: Drill, vocab: Vocab, settings: Settings, watch: Watch, practice: Practice, materials: Materials, collection: Collection, progress: Progress };
+const VIEWS = { home: Home, live: Live, library: Tapes, course: Course, lesson: Lesson, drill: Drill, vocab: Vocab, settings: Settings, watch: Watch, practice: Practice, materials: Tapes, collection: Collection, progress: Progress };
 const MODE_PATH = { classroom: '/live', watch: '/watch', practice: '/practice' };
 const NAV = [['work', '', '◉', '工作台'], ['materials','/materials','▤','素材库'], ['collection','/collection','☆','词句收藏'], ['progress','/progress','▥','学习记录'], ['settings','/settings','⚙','设置']];
 
