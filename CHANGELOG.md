@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 — 2026-12-26
+
+- Three modes share a consistent workspace, material library, phrasebook, journal and grouped settings; cassette visuals adapted from the author's OoFR main site.
+- Online video mode and Chrome/Edge MV3 extension: native/imported/live-transcribed captions, bilingual synchronization, offset calibration, replay, sentence-end pause, dialogue bookmarks and spoiler-bounded language explanations.
+- Speaking practice: selected-material instruction packets for external partners, microphone/shared-tab recording, chat import and speaker correction, evidence-cited reports, explicit phrase favorites and activity-based progress/achievements.
+- Incremental practice audio persistence and complete-backup restoration, including checksum verification before replacing existing data.
+- Bounded ASR queues, final audio-tail flushing, seek/rate alignment, completed-range reuse and guarded extension messaging.
+- 156 tests: 155 pass, 1 optional fixture skipped. Expanded synthetic long-text, three-hour recording-event, role/evidence, checkpoint, backup and extension lifecycle tests. Local Ollama report generation and browser workflows verified. No claim of a three-hour real recording soak test or universal streaming-site compatibility.
+
+
 ## 0.3.0 — 2026-12-26
 
 - Gemini/Groq-aware request queues, per-minute budgets, clearer quota errors and bounded retries.

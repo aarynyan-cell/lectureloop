@@ -163,3 +163,22 @@ test('存储工具：fmtBytes；没有 navigator.storage 时不报错（返回�
   assert.equal(typeof st.supported, 'boolean');
   assert.equal(await S.requestPersist().catch(() => 'threw'), false === st.supported ? false : await S.requestPersist());
 });
+
+test('practice audio segments survive ZIP and JSON restore alongside existing classroom recordings', async()=>{
+ await seed([{id:'l1',title:'Classroom',hasAudio:true}],[['l1',bytes(50),'audio/webm']]);
+ const audioKeys=['practice-p_one-000000','practice-p_one-000001'];
+ await D.db.put('kv',{key:'practice:session:p_one',value:{id:'p_one',turns:[{id:'t0',role:'self',text:'My original speech'}],audioKeys}});
+ for(const [i,key] of audioKeys.entries())await D.db.put('audio',{lessonId:key,blob:new Blob([bytes(100+i,i+5)]),mime:'audio/webm'});
+ const json=await D.exportAll();await D.importAll(json,{audio:'keep'});assert.equal((await D.db.all('audio')).length,3);
+ const b=await B.buildBackup();await D.clearAll();const restored=await B.restoreBackup(b.blob);assert.equal(restored.audio,3);
+ for(const [i,key] of audioKeys.entries())assert.ok(await same((await D.db.get('audio',key)).blob,bytes(100+i,i+5)));
+ assert.equal((await D.db.get('kv','practice:session:p_one')).value.turns[0].text,'My original speech');
+});
+
+test('corrupt practice audio is rejected before replacing current data',async()=>{
+ await seed([{id:'safe',title:'Keep this',hasAudio:false}],[]);
+ const data=await D.exportAll();data.kv.push({key:'practice:session:p',value:{id:'p',audioKeys:['practice-p-000000']}});data.audio=[{lessonId:'practice-p-000000',mime:'audio/webm',size:3,file:'audio/practice-p-000000.webm'}];
+ const blob=await Z.buildZip([{name:'data.json',data:JSON.stringify(data)},{name:'audio/practice-p-000000.webm',data:'abc'}]);
+ const raw=new Uint8Array(await blob.arrayBuffer());const needle=Buffer.from('abc');const offset=Buffer.from(raw).indexOf(needle);assert.ok(offset>0);raw[offset]^=0xff;
+ await assert.rejects(B.restoreBackup(new Blob([raw])),/校验失败/);assert.equal((await D.db.get('lessons','safe')).title,'Keep this');
+});

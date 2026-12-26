@@ -22,6 +22,7 @@ import { requestPersist } from './storage.js';
 import { WhisperLive } from './whisper-live.js';
 import { sameWords, GROQ_BASE, DEFAULT_WHISPER_MODEL } from './whisper.js';
 import { byok } from './byok.js';
+import { claimRecording, releaseRecording } from './recording-lock.js';
 
 const demoCues = () => buildSeed().transcripts.find((t) => t.lessonId === 'l_seed_ml1').cues;
 
@@ -218,6 +219,7 @@ export const live = {
   /** @param {{courseId:string, lang:string, title:string, source:'mic'|'demo', targets:string[], demoSpeed?:number}} o */
   async start(o) {
     if (isLive()) return false;
+    claimRecording('classroom');
     liveGeneration++; recapController?.abort();
     marks = []; translationQueue?.close(); translationQueue = makeTranslationQueue(); recapIdx = 0; recapBusy = false;
     if (o.source !== 'demo') requestPersist(); // 录音要存在浏览器里：申请持久存储（不等待结果，也不保证成功）
@@ -235,6 +237,7 @@ export const live = {
     try {
       await s.start();
     } catch (e) {
+      releaseRecording('classroom');
       set({ ...INITIAL });
       throw e;
     }
@@ -281,6 +284,7 @@ export const live = {
     ses = null;
     detach();
     const { blob, mime, duration } = await s.stop();
+    releaseRecording('classroom');
     lastLog = s.log;
     const { lines, courseId, title, lang, source, notes } = state;
     const m = marks;
@@ -304,6 +308,7 @@ export const live = {
     whisper?.abort(); whisper = null;
     const s = ses; ses = null;
     await s.stop();
+    releaseRecording('classroom');
     lastLog = s.log;
     set({ ...INITIAL });
   },

@@ -81,6 +81,11 @@ export async function exportAll() {
   return out;
 }
 
+/** Recordings belonging to lessons or durable speaking-practice sessions. */
+export function audioOwners(data) {
+  return new Set([...(data.lessons || []).map((l) => l.id), ...(data.kv || []).filter((r) => r.key?.startsWith('practice:session:')).flatMap((r) => (r.value?.audioKeys || []).filter((k) => typeof k === 'string' && k.startsWith('practice-')))]);
+}
+
 /**
  * 导入备份。replace：先清空再导入。
  * audio：'keep'（默认，用于不含录音的 JSON 备份）保留现有录音——只删掉对应课时已经不存在的；'drop' 连录音一起清空（完整备份会随后写回录音）。
@@ -94,7 +99,7 @@ export async function importAll(json, { replace = true, audio = 'keep' } = {}) {
     for (const v of json[s] || []) await db.put(s, v);
   }
   if (replace && audio === 'keep') {
-    const have = new Set((json.lessons || []).map((l) => l.id));
+    const have = audioOwners(json);
     for (const a of await db.all('audio')) if (!have.has(a.lessonId)) await db.del('audio', a.lessonId);
   }
 }

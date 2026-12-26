@@ -4,6 +4,27 @@
 // 1 秒 = 32 KB，24 秒一段 ≈ 770 KB。
 export const SR = 16000;
 
+/** Preserve fractional sample positions across callbacks (important for multi-hour tab capture). */
+export class StreamingDownsampler {
+  constructor(srcRate, dstRate = SR) {
+    if (srcRate < dstRate) throw new Error('只支持降采样');
+    this.ratio = srcRate / dstRate; this.tail = new Float32Array(0); this.phase = 0;
+  }
+  feed(input) {
+    const data = new Float32Array(this.tail.length + input.length);
+    data.set(this.tail); data.set(input, this.tail.length);
+    const n = Math.max(0, Math.floor((data.length - this.phase) / this.ratio)), out = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(this.phase + i * this.ratio), b = Math.floor(this.phase + (i + 1) * this.ratio);
+      let sum = 0; for (let j = a; j < b; j++) sum += data[j];
+      out[i] = sum / Math.max(1, b - a);
+    }
+    const end = this.phase + n * this.ratio, consumed = Math.floor(end);
+    this.phase = end - consumed; this.tail = data.slice(consumed);
+    return out;
+  }
+}
+
 /** 把 Float32 采样从 srcRate 降到 16 kHz（逐段取平均，相当于简单低通；对语音识别足够）。已经是 16 kHz 就原样返回 */
 export function downsample(input, srcRate, dstRate = SR) {
   if (srcRate === dstRate) return input;

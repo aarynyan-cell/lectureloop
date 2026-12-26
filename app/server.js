@@ -11,7 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 loadEnv(here);
 
 const { AiError, claudeEnabled, MODEL, FAST_MODEL } = await import('./server/claude.js');
-const { generateNotes, generateLanguage, generateGlossary, generateRecap } = await import('./server/ai.js');
+const { generateNotes, generateLanguage, generateGlossary, generateRecap, generateWatch, generatePractice } = await import('./server/ai.js');
 const { proxyOllama } = await import('./server/ollama.js');
 const { cleanHints } = await import('./public/js/lib/ai-tasks.js');
 const { translateBatch, availableProviders } = await import('./server/translate.js');
@@ -27,7 +27,7 @@ const MAX_CHARS = 700_000;
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml',
-  '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.docx': 'application/octet-stream',
+  '.mp4': 'video/mp4', '.vtt': 'text/vtt; charset=utf-8', '.zip': 'application/zip', '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.docx': 'application/octet-stream',
 };
 
 // ---- 极简限流（按 IP，每分钟）----
@@ -136,6 +136,19 @@ async function handleApi(req, res, url) {
     const cues = checkCues(b.cues);
     const out = await generateNotes({ course: String(b.course || '').slice(0, 120), title: String(b.title || '').slice(0, 160), noteLang: lang(b.noteLang, 'zh'), segment: b.segment === true, cues, ...cleanHints(b) });
     return send(res, 200, out);
+  }
+
+  if (url.pathname === '/api/ai/watch') {
+    if (limited(ip, 'ai', 60)) return send(res, 429, { error: { code: 'rate_limit', message: '请求过于频繁' } });
+    const b = await readJson(req);
+    const items = checkCues(b.items).slice(0, 12);
+    const out = await generateWatch({ mode: b.mode === 'translate' ? 'translate' : 'explain', items, context: (Array.isArray(b.context) ? b.context : []).slice(-6).map((s) => String(s).slice(0, 600)), source: String(b.source || 'en').slice(0, 12), target: lang(b.target, 'zh') });
+    return send(res, 200, out);
+  }
+  if (url.pathname === '/api/ai/practice') {
+    if (limited(ip, 'ai', 60)) return send(res, 429, { error: { code: 'rate_limit', message: '请求过于频繁' } });
+    const b = await readJson(req);
+    return send(res, 200, await generatePractice({ cues: checkCues(b.cues).slice(0, 100), goal: String(b.goal || '').slice(0, 600), language: String(b.language || 'en').slice(0, 12), targets: (Array.isArray(b.targets) ? b.targets : []).slice(0, 20).map((t) => String(t).slice(0, 150)) }));
   }
 
   if (url.pathname === '/api/ai/language') {

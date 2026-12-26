@@ -1,3 +1,4 @@
+import { Cassette, MiniCassette } from '../components/cassette.js';
 import { html, useState } from '../h.js';
 import { useStore, dueClips, navigate, lessonUrl, actions, getCourse } from '../store.js';
 import { fmtDate } from '../lib/util.js';
@@ -13,12 +14,12 @@ function BackupBanner({ lessons }) {
   return html`<div class="banner warn" id="backup-banner" style="border-radius:10px;margin-bottom:14px">
     💾 ${d.never ? `你有 ${d.fresh} 节带录音的课还没有备份过。` : `距离上次完整备份已经 ${d.days} 天，之后新增了 ${d.fresh} 节带录音的课。`}
     录音只存在这个浏览器里，浏览器在磁盘紧张时可能清掉它。
-    <button class="btn sm primary" onClick=${() => navigate('/settings')}>去备份</button>
+    <button class="btn sm primary" onClick=${() => navigate('/settings?section=data')}>去备份</button>
     <button class="btn sm ghost" id="backup-snooze" onClick=${() => { snoozeBackup(3); force((n) => n + 1); }}>3 天后再提醒</button>
   </div>`;
 }
 
-export function Home() {
+export function Home({ journal = false } = {}) {
   const lessons = useStore((s) => s.lessons);
   const clips = useStore((s) => s.clips);
   const courses = useStore((s) => s.courses);
@@ -40,21 +41,22 @@ export function Home() {
   const hasSample = courses.some((c) => c.sample);
 
   return html`<div class="page">
-    <div class="page-head"><div class="grow"><h1>${due.length ? `今天有 ${due.length} 张卡点待练` : '今天的卡点已清空 🎉'}</h1>
+    <div class="page-head"><div class="grow"><h1>${journal ? '学习记录' : due.length ? `今天有 ${due.length} 张卡点待练` : '每一次回听，都更进一步'}</h1>
       <div class="muted small">课上听懂，课后听会 · 本周已完成 ${doneWeek} 次精听</div></div></div>
 
     <${BackupBanner} lessons=${lessons} />
 
-    ${hasSample && html`<div class="banner" style="border-radius:10px;margin-bottom:14px">📌 当前包含示例课程（取自真实课堂转录的短摘录）。<button class="btn sm" onClick=${() => navigate(lessonUrl('l_seed_ml1'))}>去体验</button>
+    ${hasSample && html`<div class="banner" style="border-radius:10px;margin-bottom:14px">📌 当前包含原创示例课程。<button class="btn sm" onClick=${() => navigate(lessonUrl('l_seed_ml1'))}>去体验</button>
       <button class="btn sm ghost right" onClick=${() => confirm('删除全部示例课程及其卡点？') && actions.removeSamples()}>删除示例数据</button></div>`}
 
     <div class="hero">
-      <div class="card big-cta">
+      <div class="card big-cta"><${Cassette} title="Listen & loop" side="A" counter=${String(due.length).padStart(2, '0') + ' TO GO'} progress=${.2} className="home-tape" />
         <h2>${due.length ? '开始今日训练' : '去标记新的卡点'}</h2>
         <div class="small" style="opacity:.9;margin-top:4px">${due.length ? `${due.length} 张 · 约 ${Math.max(1, Math.round(due.length * 1.5))} 分钟 · 盲听 → 听写 → 揭示 → 自评` : '在课程里框选听不懂的片段，它们会出现在这里'}</div>
         <button class="btn lg" onClick=${() => navigate(due.length ? '/drill' : '/library')}>${due.length ? '▶ 开始' : '去课程库'}</button>
       </div>
       <div class="card"><h3>🎙 开始上课</h3><p class="small muted">实时字幕 + 翻译 + 录音，一键标记没听懂。没有麦克风可用演示课堂体验。</p><button class="btn primary" onClick=${() => navigate('/live')}>进入上课模式</button></div>
+      <div class="card"><h3>▷ 看剧学语言</h3><p class="small muted">连接在线视频，同步双语字幕、逐句重播，收藏想学的表达。</p><button class="btn primary" onClick=${() => navigate('/watch')}>进入看剧模式</button></div>
       <div class="card"><h3>📥 导入转录</h3><p class="small muted">支持语音备忘录导出的 .docx、txt、srt、vtt，可附带录音。</p><button class="btn" onClick=${() => actions.setUi({ importOpen: true })}>导入课堂</button></div>
     </div>
 
@@ -69,6 +71,6 @@ export function Home() {
       <div><h2>卡点原因</h2><div class="card flat">${reasons.length || unlabeled ? html`${reasons.map(([label, n]) => html`<div class="reason-row"><span>${label}</span><div class="bar"><i style=${`width:${(n / maxR) * 100}%`}></i></div><span class="muted">${n}</span></div>`)}
         ${unlabeled ? html`<div class="reason-row"><span class="muted">未填原因</span><div class="bar"><i style=${`width:${(unlabeled / maxR) * 100}%;background:var(--muted)`}></i></div><span class="muted">${unlabeled}</span></div>` : ''}` : html`<div class="muted small">标记卡点后在这里看到分布。</div>`}</div></div>
     </div>
-    ${config && !aiAvailable() && html`<p class="tiny muted" style="margin-top:20px">未连接 Claude：笔记 / 词汇会使用离线版。${config.server ? html`在 <code>app/.env</code> 配置 <code>ANTHROPIC_API_KEY</code> 后重启，或` : '可以'}在 <a href="#/settings">设置</a> 里填入你自己的 Claude 密钥。</p>`}
+    ${config && !aiAvailable() && html`<p class="tiny muted" style="margin-top:20px">未连接 AI：笔记 / 词汇会使用离线版。${config.server ? html`在 <code>app/.env</code> 配置 <code>ANTHROPIC_API_KEY</code> 后重启，或` : '可以'}在 <a href="#/settings">设置</a> 里填入你自己的 API 密钥，或连接 Ollama。</p>`}
   </div>`;
 }

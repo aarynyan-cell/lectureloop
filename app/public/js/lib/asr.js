@@ -5,7 +5,7 @@ import { UtteranceTracker } from './utterance.js';
 
 export const asrSupported = () => !!(self.SpeechRecognition || self.webkitSpeechRecognition);
 export const micSupported = () => !!navigator.mediaDevices?.getUserMedia && 'MediaRecorder' in self;
-export const LANG_BCP = { en: 'en-US', fr: 'fr-FR', zh: 'zh-CN' };
+export const LANG_BCP = { en: 'en-US', fr: 'fr-FR', zh: 'zh-CN', de: 'de-DE', es: 'es-ES', it: 'it-IT', ja: 'ja-JP', ko: 'ko-KR' };
 
 const pickMime = () => ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => self.MediaRecorder?.isTypeSupported?.(m)) || '';
 
@@ -40,13 +40,13 @@ export class LiveSession {
     this._log('start', { src: this.source, lang: this.lang });
     if (this.source === 'demo') { this._demoNext(); this.onStatus?.('listening'); return; }
     // 麦克风录音
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    this.stream = this.inputStream || await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     this.mime = pickMime();
     this.rec = new MediaRecorder(this.stream, this.mime ? { mimeType: this.mime, audioBitsPerSecond: 64000 } : undefined);
     this.rec.ondataavailable = (e) => e.data?.size && this.chunks.push(e.data);
     this.t0 = performance.now();
     this.rec.start(5000);
-    if (asrSupported()) this._startRecognition();
+    if (this.recognize !== false && asrSupported()) this._startRecognition();
     else this.onStatus?.('no-asr'); // 只录音，课后可导入转录/重转写
     this.onStatus?.('listening');
   }
@@ -131,7 +131,7 @@ export class LiveSession {
     this._log('resume');
     this.pausedTotal += performance.now() - this.pausedAt; this.pausedAt = null; this.paused = false;
     try { this.rec?.resume(); } catch { /* ignore */ }
-    if (this.source === 'demo') this._demoNext(); else if (asrSupported()) this._startRecognition();
+    if (this.source === 'demo') this._demoNext(); else if (this.recognize !== false && asrSupported()) this._startRecognition();
     this.onStatus?.('listening');
   }
 

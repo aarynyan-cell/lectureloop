@@ -9,3 +9,6 @@ LectureLoop's MIT license covers its original code and synthetic demo content. I
 - Cloud model APIs, browser speech services and Cloudflare/GitHub hosting are separate services with their own terms and quotas.
 
 Upstream: https://github.com/preactjs/preact · https://github.com/developit/htm · https://github.com/anthropics/anthropic-sdk-typescript · https://ollama.com/library/qwen3
+
+- Cassette artwork and visual tokens are adapted from the author's [OoFR / MulTape main site](https://aarynyan-cell.github.io/OoFR/) (`v2/src/ui/Cassette.tsx` and `v2/src/styles/tokens.css`), reused with the author's explicit permission. No external fonts or film assets are bundled.
+- The video demonstration contains original dialogue and locally synthesized speech, with no music or third-party film footage.

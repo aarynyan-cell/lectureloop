@@ -14,6 +14,7 @@
 4. 在仓库根目录执行：
 
 ```sh
+npm --prefix app run package:extension
 npx wrangler login
 npx wrangler deploy --dry-run
 npx wrangler deploy
@@ -21,7 +22,7 @@ npx wrangler deploy
 
 配置中 `main` 指向 `app/worker/index.js`，静态目录为 `app/public`。`/relay` 走 Worker，其余使用静态资源；`_headers` 提供内容安全策略。没有放入共享模型密钥。确认部署地址 `/version.json` 是预期版本，再刷新页面。
 
-也可连接 GitHub 自动部署，部署命令为 `npx wrangler deploy`，根目录为仓库根目录。本仓库的 GitHub Actions 只负责测试，不默认申请你的 Cloudflare token。
+也可连接 GitHub 自动部署，部署命令为 `npm --prefix app run package:extension && npx wrangler deploy`，根目录为仓库根目录。本仓库的 GitHub Actions 只负责测试，不默认申请你的 Cloudflare token。
 
 中继只允许登记的公开 API 主机，转发当前用户请求中的密钥并保留 Retry-After/配额响应头；不支持 localhost、任意 URL 或模型管理。公共 demo 的维护者/托管方在中继链路上具有技术访问能力，完全自主使用请自行部署。
 
@@ -32,3 +33,5 @@ npx wrangler deploy
 部署不会迁移或删除浏览器 IndexedDB。更换站点域名/端口则会出现独立的新数据空间。先从原地址导出完整 ZIP 备份，再在目标地址导入；导入会替换目标已有数据。
 
 浏览器缓存需刷新。处理中的 AI 任务建议先暂停，更新后继续；提示词版本变化可能要求重新处理分段。需要回滚时可回滚代码并重新部署，先备份重要课程。
+
+自部署看剧扩展需同步设置允许的工作区来源和弹窗选项，见[看剧说明](WATCH.md)。

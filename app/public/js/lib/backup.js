@@ -3,7 +3,7 @@
 // 之前的备份只有一个 JSON（课程、转录、卡点…），不含录音；而录音是最占空间、也最难重来的东西。
 // 完整备份是一个 zip：data.json（同样的内容 + 录音清单）+ audio/<课时>.<扩展名>（原样存放，不重新编码、不压缩）。
 // 密钥保存在 localStorage，从来不会进入任何备份文件。
-import { db, exportAll, importAll } from '../db.js';
+import { db, exportAll, importAll, audioOwners } from '../db.js';
 import { buildZip, openZip } from './zip.js';
 
 const EXT = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/aac': 'aac', 'audio/flac': 'flac' };
@@ -13,8 +13,8 @@ const stamp = (d = new Date()) => d.toISOString().slice(0, 10);
 
 const README = `LectureLoop（课堂回环）完整备份
 ================================
-data.json        课程、课时、转录、卡点、标签、设置，以及录音清单（audio）
-audio/           每节课的录音（原样存放）
+data.json        课程、剧集、练习、转录、收藏、报告、设置，以及录音清单（audio）
+audio/           课堂录音和口语录音片段（原样存放）
 
 恢复：在 LectureLoop 的「设置 → 数据 → 导入备份」里选择这个 zip。恢复会替换当前浏览器里的全部数据。
 API 密钥不在备份里（只保存在各自浏览器），换浏览器后需要重新填写。
@@ -65,7 +65,7 @@ export async function restoreBackup(file, { onProgress } = {}) {
   if (!(await z.verify('data.json'))) throw new Error('备份里的 data.json 校验失败，文件可能已损坏');
   const json = JSON.parse(await z.text('data.json'));
   if (json?.app !== 'lectureloop') throw new Error('不是 LectureLoop 备份文件');
-  const have = new Set((json.lessons || []).map((l) => l.id));
+  const have = audioOwners(json);
   const plan = [], missing = [];
   for (const a of json.audio || []) {
     const lessonId = String(a?.lessonId || '');
@@ -73,6 +73,7 @@ export async function restoreBackup(file, { onProgress } = {}) {
     const e = z.entries.find((x) => x.name === a.file);
     if (!e || !/^audio\/[\w.-]+$/.test(a.file)) { missing.push(lessonId); continue; }
     if (a.size && e.size !== a.size) throw new Error(`录音 ${a.file} 的大小和清单不一致，备份文件可能不完整`);
+    if (!(await z.verify(a.file))) throw new Error(`录音 ${a.file} 校验失败，尚未修改现有数据`);
     plan.push({ lessonId, file: a.file, mime: String(a.mime || '') });
   }
   await importAll(json, { audio: 'drop' });

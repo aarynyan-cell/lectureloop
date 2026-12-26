@@ -1,6 +1,18 @@
 // AI 任务（服务端）：提示词、Schema 与校验在共享模块 public/js/lib/ai-tasks.js，这里只负责用服务端密钥调用 Claude。
 // 浏览器只能调用这几个固定任务，不能透传任意 prompt。
 import { askJson, MODEL, AiError } from './claude.js';
+import { watchTask, sanitizeWatch } from '../public/js/lib/watch-core.js';
+import { practiceTask, sanitizePractice } from '../public/js/lib/practice-core.js';
+
+export async function generatePractice(p) {
+  const { data, model } = await askJson({ model: MODEL(), ...practiceTask(p) });
+  return { model, report: sanitizePractice(data, p.cues) };
+}
+
+export async function generateWatch(p) {
+  const { data } = await askJson({ model: MODEL(), ...watchTask(p) });
+  return sanitizeWatch(data, p.mode, p.items);
+}
 import { notesTask, sanitizeNotes, languageTask, sanitizeLanguage, glossaryTask, sanitizeGlossary, recapTask, sanitizeRecap } from '../public/js/lib/ai-tasks.js';
 
 export async function generateNotes(p) {

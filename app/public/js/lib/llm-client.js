@@ -4,6 +4,8 @@
 // 提示词、Schema 与结果校验在共享的 ai-tasks.js，所有服务商完全一致。
 import { requests, requestBucket, ratePolicy, estimateTokens } from './request-queue.js';
 import { ApiError } from './errors.js';
+import { watchTask, sanitizeWatch } from './watch-core.js';
+import { practiceTask, sanitizePractice } from './practice-core.js';
 import { askOllama } from './ollama.js';
 import { byok } from './byok.js';
 import { PROVIDERS, detectProvider, pickModels } from './providers.js';
@@ -99,6 +101,14 @@ export async function notesInBrowser(p, options = {}) {
   const { data, model } = await ask(selection, selection?.id === 'ollama' ? localNotesTask(p) : notesTask(p), options);
   if (!looksLikeNotes(data)) throw new ApiError('bad_json', '模型返回的结构不符合要求（可换一个更强的模型）');
   return { model, notes: sanitizeNotes(data, p.cues.length) };
+}
+export async function watchInBrowser(p, options = {}) {
+  const { data } = await ask(byok.sel(p.mode === 'translate' ? 'fast' : 'main'), watchTask(p), options);
+  return sanitizeWatch(data, p.mode, p.items);
+}
+export async function practiceInBrowser(p, options = {}) {
+  const { data, model } = await ask(options.selection || byok.sel('main'), practiceTask(p), options);
+  return { model, report: sanitizePractice(data, p.cues) };
 }
 export async function languageInBrowser(p, options = {}) {
   const { data, model } = await ask(options.selection || byok.sel('main'), languageTask(p), options);

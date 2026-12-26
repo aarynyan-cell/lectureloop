@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "LectureLoop · 看剧学语言",
+  "version": "0.4.0",
+  "minimum_chrome_version": "116",
+  "description": "连接当前视频，同步双语字幕、逐句重播、收藏台词；可选标签页音频实时转写。",
+  "permissions": ["activeTab", "scripting", "storage", "tabCapture", "offscreen"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_popup": "popup.html", "default_title": "连接 LectureLoop" },
+  "externally_connectable": { "matches": ["https://lt.multape.workers.dev/*", "http://127.0.0.1/*", "http://localhost/*"] },
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'" }
+}

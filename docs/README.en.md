@@ -1,6 +1,6 @@
 # LectureLoop
 
-Turn foreign-language lectures into sentence-level listening practice, bilingual transcripts, notes and vocabulary review. Bring your own cloud API key or use a local Ollama model.
+Learn from lectures, online video and your own speaking conversations. Three modes share a cassette-inspired workspace, materials library, phrasebook, journal and grouped settings. Bring your own cloud API key or use a local Ollama model.
 
 ## Start locally
 
@@ -15,7 +15,7 @@ npm start
 
 Open http://127.0.0.1:8787. The UI currently uses Chinese; imported lecture content can be English, French or Chinese. Original synthetic examples are included.
 
-For local AI, install/start Ollama, run `ollama pull qwen3:8b` (optionally `ollama pull qwen3:4b` for faster translation), then use Settings → Ollama → detect and enable. No API key is required. Native local inference uses a bounded context, structured JSON and sequential processing. Local notes use a concise overview/parts/key-points schema. Selected local tasks never silently fall back to a cloud API.
+For local AI, install/start Ollama, run `ollama pull qwen3:8b` (optionally `ollama pull qwen3:4b` for faster translation), then use Settings → AI & models → Ollama → detect and enable. No API key is required. Native local inference uses a bounded context, structured JSON and sequential processing. Local notes use a concise overview/parts/key-points schema. Selected local tasks never silently fall back to a cloud API.
 
 For cloud AI, add your own key in Settings and test generation. Model discovery does not guarantee generation quota. Free-tier queues, bounded retries and resumable chunks reduce avoidable errors but do not increase provider quotas.
 
@@ -28,3 +28,11 @@ Audio and transcripts remain in browser storage unless you invoke a connected pr
 Back up recordings with the full ZIP export. Different origins, ports and browsers have independent storage. API keys stay in localStorage and are excluded from backups. See [Privacy](../PRIVACY.md).
 
 Run `npm test` from `app` for key-free unit tests. See [deployment](DEPLOY.md), [contributing](../CONTRIBUTING.md) and [roadmap](../ROADMAP.md). MIT licensed; third-party models and libraries have their own licenses.
+
+## Video and speaking
+
+[Watch mode](WATCH.md) uses a manually loaded Chrome / Edge MV3 extension for top-level HTML5 video. Import SRT/VTT, adjust timing, sync bilingual captions, replay and save lines. Optional live tab-audio transcription uses Groq and has latency and separate quotas. Explanations use only watched dialogue and preceding watched context. Custom/embedded/DRM players may be unsupported.
+
+[Speaking practice](SPEAKING.md) exports instructions and selected material for external AI or human conversations. Record the microphone and optionally a shared tab, or import text chat with speaker labels. Reports cite learner utterances, while the journal visualizes practice activity rather than invented proficiency or pronunciation scores. Practice audio is saved in incremental local segments and included in full backups.
+
+Build the extension download with `npm --prefix app run package:extension`; the source is in `extension/`.

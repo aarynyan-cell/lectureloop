@@ -163,7 +163,7 @@ const Status = ({ ok, label, hint }) => html`<div class="row" style="padding:6px
 /** 语音转写（Whisper，Groq）：上课时校对字幕、课后重新转写。音频会发送到 Groq 云端，所以默认关闭 */
 function WhisperCard({ settings }) {
   const [, force] = useState(0);
-  useEffect(() => { const id = setInterval(() => force((n) => n + 1), 1500); return () => clearInterval(id); }, []);   // 在上面的“API 密钥”卡片保存/删除密钥后，这里跟着更新
+  useEffect(() => { const id = setInterval(() => force((n) => n + 1), 1500); return () => clearInterval(id); }, []);   // 在“AI 与模型”的“API 密钥”卡片保存/删除密钥后，这里跟着更新
   const [test, setTest] = useState(null);
   const e = byok.get('groq');
   const model = settings.whisperModel || DEFAULT_WHISPER_MODEL;
@@ -177,7 +177,7 @@ function WhisperCard({ settings }) {
   }
   return html`<div class="card" id="whisper-card"><h2>语音转写 <span class="small muted">（Whisper · Groq，可选）</span></h2>
     <p class="small muted">浏览器自带的识别对法语口音、专业术语容易出错，也没有标点。开启后，上课时 Web Speech 仍先出字，Whisper 的结果回来（约几秒）再<b>原地改写</b>那几句，译文随之更新；课后还能对整节课的录音重新转写。</p>
-    <${Status} ok=${!!e?.key} label=${e?.key ? `已保存 Groq 密钥（${maskKey(e.key)}）` : '还没有 Groq 密钥'} hint=${e?.key ? '与“API 密钥”卡片里的 Groq 是同一个，只保存在这个浏览器里' : '在上面的“API 密钥”卡片粘贴 gsk_ 开头的密钥并保存'} />
+    <${Status} ok=${!!e?.key} label=${e?.key ? `已保存 Groq 密钥（${maskKey(e.key)}）` : '还没有 Groq 密钥'} hint=${e?.key ? '与“API 密钥”卡片里的 Groq 是同一个，只保存在这个浏览器里' : '在“AI 与模型”的“API 密钥”卡片粘贴 gsk_ 开头的密钥并保存'} />
     <div class="field" style="margin-top:10px"><label class="row"><input type="checkbox" id="whisper-live" disabled=${!e?.key} checked=${!!settings.whisperLive && !!e?.key} onChange=${(ev) => actions.setSetting('whisperLive', ev.target.checked)} /> 上课时用 Whisper 校对字幕</label>
       <div class="tiny muted">⚠ 开启后，<b>课堂音频会分段（3～24 秒）发送到 Groq 云端</b>转写。请确认授课教师/学校允许。关闭时音频不会离开本机。</div></div>
     <div class="field"><label>转写模型</label><select id="whisper-model" value=${model} onChange=${(ev) => actions.setSetting('whisperModel', ev.target.value)}>${WHISPER_MODELS.map((m) => html`<option value=${m.id}>${m.label}</option>`)}</select></div>
@@ -239,7 +239,8 @@ function DataCard({ settings, lessons, onFile, fileRef }) {
   </div>`;
 }
 
-export function Settings() {
+export function Settings({ route }) {
+  const [section, setSection] = useState(['general', 'ai', 'audio', 'data', 'about'].includes(route?.query?.section) ? route.query.section : 'general');
   const config = useStore((s) => s.config);
   const settings = useStore((s) => s.settings);
   const dbMode = useStore((s) => s.dbMode);
@@ -267,10 +268,11 @@ export function Settings() {
 
   const src = aiSource();
   return html`<div class="page">
-    <div class="page-head"><h1>设置</h1></div>
-    ${config && !config.server ? html`<div class="banner" style="border-radius:10px;margin-bottom:14px">🌐 你正在使用<b>在线版</b>（没有后端）。课程数据只保存在这个浏览器里；AI 功能可选择你自己的 API 密钥或 Ollama 本地模型。需要本地版：下载仓库后双击 <code>start-mac.command</code>（Windows：<code>start-windows.bat</code>）。</div>` : ''}
-
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr))">
+    <div class="page-head"><div><div class="eyebrow">YOUR WORKSPACE</div><h1>设置</h1><p class="muted small">让 LectureLoop 按你的习惯工作。</p></div></div>
+    <div class="settings-layout">
+      <nav class="settings-nav" aria-label="设置分类">${[['general','通用偏好','语言与课堂行为'],['ai','AI 与模型','云端 API · Ollama'],['audio','声音与转写','朗读 · Whisper'],['data','数据与备份','存储 · 导入导出'],['about','关于与状态','服务状态 · 隐私']].map(([key,title,desc]) => html`<button class=${section === key ? 'on' : ''} aria-current=${section === key ? 'page' : undefined} onClick=${() => setSection(key)}><b>${title}</b><small>${desc}</small></button>`)}</nav>
+      <div class="settings-content">
+      <section class="settings-pane" hidden=${section !== 'about'}>
       <div class="card"><h2>服务状态</h2>
         <${Status} ok=${!!src} label=${'AI' + (src === 'server' ? ` · 本地服务 · ${config.model}` : src === 'browser' ? ` · ${PROVIDERS[byok.sel('main')?.id]?.name || ''} · ${byok.sel('main')?.model || ''}` : '')} hint=${src ? '已配置；实际可用性和额度请通过下方测试及服务商控制台确认' : config?.server ? '未配置：在 app/.env 填 ANTHROPIC_API_KEY 后重启，或在下方填入你自己的密钥（否则使用离线版）' : '未配置：在下方填入你自己的 API 密钥（否则使用离线版）'} />
         ${config?.server ? html`<${Status} ok=${config?.translate?.google} label="Google Translate" hint=${config?.translate?.google ? '实时翻译优先使用' : '未配置 GOOGLE_TRANSLATE_API_KEY（可选）'} />` : ''}
@@ -282,10 +284,15 @@ export function Settings() {
         <${Status} ok=${dbMode === 'idb'} label=${'本地存储：' + (dbMode === 'idb' ? 'IndexedDB' : '内存（刷新即丢失！）')} hint=${dbMode === 'idb' ? '数据仅保存在本机浏览器' : '浏览器禁用了 IndexedDB（隐私模式？）'} />
       </div>
 
+      </section><section class="settings-pane" hidden=${section !== 'ai'}>
+      <div class="settings-intro"><h2>选择你的 AI</h2><p class="small muted">云端模型使用自己的密钥，本地模型连接 Ollama。每种服务都可以独立测试和选择。</p></div>
       <${OllamaSettings} config=${config} />
       <${ByokCard} config=${config} />
 
+      </section><section class="settings-pane" hidden=${section !== 'audio'}>
       <${VoiceCard} settings=${settings} />
+      <${WhisperCard} settings=${settings} />
+      </section><section class="settings-pane" hidden=${section !== 'general'}>
 
       <div class="card"><h2>偏好</h2>
         <div class="field"><label>默认讲课语言</label><select value=${settings.srcLang} onChange=${(e) => actions.setSetting('srcLang', e.target.value)}>${Object.entries(LANGS).map(([k, v]) => html`<option value=${k}>${v}</option>`)}</select></div>
@@ -299,15 +306,17 @@ export function Settings() {
         <label class="row small" style="margin-top:6px"><input type="checkbox" checked=${settings.hideFillers} onChange=${(e) => actions.setSetting('hideFillers', e.target.checked)} /> 阅读时隐藏语气词（uh / um）</label>
       </div>
 
-      <${WhisperCard} settings=${settings} />
-
+      </section><section class="settings-pane" hidden=${section !== 'data'}>
       <${DataCard} settings=${settings} lessons=${lessons} onFile=${importFile} fileRef=${fileRef} />
 
-      <div class="card"><h2>合规与隐私</h2>
+      </section><section class="settings-pane" hidden=${section !== 'about'}>
+      <div class="card"><h2>数据与隐私</h2>
         <p class="small">• 开始录音前请确认你已获得授课教师/学校对课堂录音的许可。</p>
         <p class="small">• 录音和转录默认只存在本机；调用 Claude / 翻译时只发送<b>文本</b>，不发送音频。</p>
-        <p class="small">• 只有你<b>主动开启</b>“Whisper 校对”（或对录音点“用 Whisper 重新转写”）时，音频才会发送到 Groq 云端转写；默认关闭。</p>
+        <p class="small">• 只有你<b>主动开启</b>看剧音频转写、“Whisper 校对”（或对录音点“用 Whisper 重新转写”）时，音频才会发送到 Groq 云端转写；默认关闭。</p>
         <p class="small">• 浏览器的语音识别（Web Speech）可能由浏览器厂商的云端处理语音；如需完全本地，请改用“导入转录”。</p>
+      </div>
+      </section>
       </div>
     </div>
   </div>`;

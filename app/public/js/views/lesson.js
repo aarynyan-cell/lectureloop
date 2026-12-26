@@ -154,7 +154,8 @@ export function Lesson({ route }) {
         <span class=${'badge ' + (lesson.hasAudio ? 'ok' : '')}>${lesson.hasAudio ? '🔊 有录音' : '无录音'}</span>
         ${lesson.sample ? html`<span class="badge">示例</span>` : ''}
         ${lesson.hasAudio ? html`<button class=${'btn sm' + (lesson.whisper ? ' ok' : '')} id="whisper-open" title="用 Groq 的 Whisper 重新转写这节课的录音，让字幕更准确（可还原）" onClick=${() => setWhisper(true)}>${lesson.whisper ? `✓ Whisper（${lesson.whisper.refined} 句）` : '🎧 Whisper 重新转写'}</button>` : ''}
-        <button class="btn sm right" onClick=${() => navigate('/drill')}>🎧 去训练</button>
+        <a class="btn sm right" href=${'#/practice?source=lesson&id=' + lesson.id}>用来练口语</a>
+        <button class="btn sm" onClick=${() => navigate('/drill')}>🎧 精听训练</button>
       </div>
     </div>
     ${showBanner && html`<div class="banner">

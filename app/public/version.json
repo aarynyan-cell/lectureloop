@@ -1,1 +1,1 @@
-{"version":"0.3.0","features":["quota-queue","resumable-long-lessons","bounded-retry","ollama-local"]}
+{"version":"0.4.0","features":["quota-queue","resumable-long-lessons","bounded-retry","ollama-local","online-watch","mv3-video-extension","subtitle-sync","speaking-practice","evidence-reports","practice-journal","shared-mode-navigation"]}

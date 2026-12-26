@@ -61,6 +61,16 @@ export async function aiRecap(p, options = {}) {
   if (cfg?.claude) return call('api/ai/recap', p, { timeout: 120_000, signal: options.signal });
   throw new ApiError('no_key', '未配置 API 密钥');
 }
+export async function aiWatch(p, options = {}) {
+  if (byok.has) return (await import('./llm-client.js')).watchInBrowser(p, options);
+  if (cfg?.claude) return call('api/ai/watch', p, { timeout: 120000, signal: options.signal });
+  throw new ApiError('no_key', '请先在设置中连接 AI 模型（云端 API 或 Ollama）');
+}
+export async function aiPractice(p, options = {}) {
+  if (options.selection || byok.has) return (await import('./llm-client.js')).practiceInBrowser(p, options);
+  if (cfg?.claude) return call('api/ai/practice', p, { timeout: 180000, signal: options.signal });
+  throw new ApiError('no_key', '请先在设置中连接 AI 模型（云端 API 或 Ollama）');
+}
 export async function aiGlossary(p) {
   if (byok.has) return (await import('./llm-client.js')).glossaryInBrowser(p);
   if (cfg?.claude) return call('api/ai/glossary', { course: p.course, background: p.background, glossary: p.existing, accent: p.accent }, { timeout: 120_000 });

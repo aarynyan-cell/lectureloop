@@ -8,3 +8,5 @@ node_modules/
 e2e-out/
 coverage/
 *.zip
+
+!app/public/downloads/LectureLoop-Extension.zip

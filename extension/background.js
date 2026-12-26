@@ -1,0 +1,87 @@
+// No host permissions or keys. One explicitly selected source tab + one bound workspace tab.
+const APPS = ['https://lt.multape.workers.dev/', 'http://127.0.0.1:8787/'];
+let session = null, port = null;
+const ready = chrome.storage.session.get('watchSession').then((r) => { session = r.watchSession || null; });
+const save = () => chrome.storage.session.set({ watchSession: session });
+const send = (msg) => { try { port?.postMessage(msg); } catch { port = null; } };
+const source = (msg) => session ? chrome.tabs.sendMessage(session.sourceTab, msg, { frameId: 0 }).catch(() => {}) : Promise.resolve();
+async function offscreen(msg) { return chrome.runtime.sendMessage({ ...msg, target: 'offscreen' }).catch(() => {}); }
+async function stop() {
+  await offscreen({ type: 'STOP_CAPTURE', flush: !!port });
+  await source({ type: 'DETACH' });
+  send({ type: 'DISCONNECTED' });
+  port?.disconnect(); port = null; session = null; await save();
+  await chrome.action.setBadgeText({ text: '' });
+}
+async function connect(m) {
+  if (!APPS.includes(m.app)) throw new Error('工作区地址不受支持');
+  const tab = await chrome.tabs.get(m.tabId);
+  if (!/^https?:/.test(tab.url || '') || APPS.some((u) => tab.url.startsWith(u) && !tab.url.includes('/watch-fixture') && !tab.url.includes('/watch-demo.html'))) throw new Error('请切换到视频所在的网页再连接');
+  await stop();
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
+  const info = await chrome.tabs.sendMessage(tab.id, { type: 'PROBE' }, { frameId: 0 });
+  if (!info?.video) throw new Error('没有找到 HTML5 视频。请先开始播放；嵌入式播放器请在其原网站打开。');
+  session = { sourceTab: tab.id, app: m.app, token: crypto.randomUUID(), url: info.url, title: info.title, capture: false };
+  try {
+    // Obtain stream ID before activating another tab: Chrome requires the user's source-tab gesture.
+    let streamId;
+    if (m.audio) streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
+    const appTab = await chrome.tabs.create({ url: `${m.app}#/watch?extension=${chrome.runtime.id}&session=${session.token}`, active: true });
+    session.appTab = appTab.id; await save();
+    await source({ type: 'ATTACH' });
+    if (streamId) {
+      if (!(await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })).length) await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['USER_MEDIA'], justification: 'Process the user-selected tab audio in bounded speech segments and preserve tab playback.' });
+      const r = await offscreen({ type: 'START_CAPTURE', streamId });
+      if (!r?.ok) throw new Error(r?.error || '无法采集标签页音频');
+      session.capture = true; await save(); send({ type: 'CAPTURE_STARTED' });
+    }
+    await chrome.action.setBadgeText({ text: m.audio ? 'REC' : 'ON' });
+    await chrome.action.setBadgeBackgroundColor({ color: '#8a5f00' });
+    return { ok: true };
+  } catch (e) { await stop(); throw e; }
+}
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (m?.target === 'offscreen') return;
+  (async () => {
+    await ready;
+    const popup = sender.url === chrome.runtime.getURL('popup.html');
+    if (popup && m.type === 'CONNECT') return connect(m);
+    if (popup && m.type === 'STOP') { await stop(); return { ok: true }; }
+    if (sender.tab?.id === session?.sourceTab && sender.frameId === 0) {
+      if (m.type === 'PLAYER') {
+        if (m.url !== session.url) { send({ type: 'ERROR', error: '视频网页已改变，请用扩展重新连接这一集' }); await stop(); return; }
+        session.player = m; send(m); await offscreen({ type: 'PLAYER', player: m });
+      }
+      if (m.type === 'FAVORITE') send({ type: 'FAVORITE' });
+      if (m.type === 'PLAYER_ERROR') send({ type: 'ERROR', error: String(m.error || '').slice(0, 300) });
+    }
+    if (sender.url === chrome.runtime.getURL('offscreen.html') && session) {
+      if (m.type === 'AUDIO') { if (port) send(m); else { await offscreen({ type: 'STOP_CAPTURE' }); session.capture = false; await save(); } }
+      if (m.type === 'CAPTURE_ERROR') { session.capture = false; await save(); send({ type: 'ERROR', error: m.error }); }
+    }
+    return { ok: true };
+  })().then(reply, (e) => reply({ ok: false, error: e.message }));
+  return true;
+});
+chrome.runtime.onConnectExternal.addListener((p) => {
+  let authorized = false;
+  const timer = setTimeout(() => { if (!authorized) p.disconnect(); }, 5000);
+  p.onMessage.addListener(async (m) => {
+    await ready;
+    if (!authorized) {
+      if (m.type !== 'HELLO' || !session || p.sender?.tab?.id !== session.appTab || new URL(p.sender.url).origin !== new URL(session.app).origin || m.session !== session.token) { p.disconnect(); return; }
+      clearTimeout(timer); authorized = true; if (port && port !== p) port.disconnect(); port = p;
+      await source({ type: 'ATTACH' });
+      send({ type: 'CONNECTED', title: session.title, url: session.url, capture: session.capture });
+      if (session.player) send(session.player);
+      return;
+    }
+    if (port !== p || !session) return;
+    if (m.type === 'COMMAND' && ['play', 'pause', 'seek', 'replay', 'rate'].includes(m.command)) await source(m);
+    if (m.type === 'CAPTIONS' && Array.isArray(m.cues) && m.cues.length <= 15000) await source(m);
+    if (m.type === 'STOP_CAPTURE') { await offscreen({ ...m, flush: true }); if (!session) return; session.capture = false; await save(); send({ type: 'CAPTURE_STOPPED' }); await chrome.action.setBadgeText({ text: 'ON' }); }
+    if (m.type === 'DISCONNECT') await stop();
+  });
+  p.onDisconnect.addListener(() => { clearTimeout(timer); if (port === p) { port = null; offscreen({ type: 'STOP_CAPTURE' }); if (session) { session.capture = false; save(); } source({ type: 'DETACH' }); } });
+});
+chrome.tabs.onRemoved.addListener(async (id) => { await ready; if (session && [session.sourceTab, session.appTab].includes(id)) await stop(); });

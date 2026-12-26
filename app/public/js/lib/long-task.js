@@ -1,16 +1,18 @@
 // 长课文分段、持久检查点、句子索引映射。与 DOM/服务商无关，可用 3 小时合成课文测试。
 import { ApiError } from './errors.js';
 const VERSION = 2;
-export function splitCues(cues, maxChars = 4500) {
+export function splitCues(cues, maxChars = 4500, preserveRole = false) {
   const chunks = []; let batch = [], chars = 0;
   const flush = () => { if (batch.length) chunks.push(batch); batch = []; chars = 0; };
   for (const cue of cues) {
     let rest = String(cue.t || '');
+    const prefix = preserveRole ? rest.match(/^(SELF|PARTNER|UNKNOWN)\|/)?.[0] || '' : '';
+    if (prefix) rest = rest.slice(prefix.length);
     if (!rest.trim()) continue;
     while (rest.length) {
-      let end = Math.min(rest.length, maxChars - 30);
+      let end = Math.min(rest.length, maxChars - 30 - prefix.length);
       if (end < rest.length) { const space = rest.lastIndexOf(' ', end); if (space > end / 2) end = space + 1; if (/[\uD800-\uDBFF]/.test(rest[end - 1])) end--; }
-      const t = rest.slice(0, end); rest = rest.slice(end);
+      const t = prefix + rest.slice(0, end); rest = rest.slice(end);
       if (batch.length && (chars + t.length + 20 > maxChars || batch.length >= 100)) flush();
       batch.push({ i: cue.i, t }); chars += t.length + 20;
     }
@@ -26,6 +28,7 @@ const check = (signal) => { if (signal?.aborted) throw new ApiError('abort', '�
 const unique = (list, key) => { const seen = new Set(); return list.filter((x) => { const k = key(x); if (seen.has(k)) return false; seen.add(k); return true; }); };
 export function remapResult(kind, result, original) {
   const at = (i) => original[Math.max(0, Math.min(Number.isInteger(i) ? i : 0, original.length - 1))].i;
+  if (kind === 'practice') return { ...result, report: { ...result.report, feedback: result.report.feedback.map((x) => ({ ...x, cue: at(x.cue) })) } };
   if (kind === 'notes') {
     const n = result.notes;
     return { ...result, notes: { ...n, parts: (n.parts?.length ? n.parts : [{ startCue: 0, title: '课堂片段', summary: n.overview }]).map((p) => ({ ...p, startCue: at(p.startCue) })),
@@ -36,6 +39,7 @@ export function remapResult(kind, result, original) {
 }
 export function mergeResults(kind, results) {
   const model = [...new Set(results.map((r) => r.model).filter(Boolean))].join(', ');
+  if (kind === 'practice') return { model, report: { summary: results.map((r) => r.report.summary).filter(Boolean).join('\n\n'), feedback: unique(results.flatMap((r) => r.report.feedback), (x) => JSON.stringify([x.cue, x.kind, x.quote])), nextSteps: unique(results.flatMap((r) => r.report.nextSteps), (x) => x) } };
   if (kind === 'notes') {
     const fields = ['keyPoints', 'concepts', 'formulas', 'emphasized', 'questions'];
     return { model, notes: { overview: results.map((r) => r.notes.overview).filter(Boolean).join('\n\n'), parts: unique(results.flatMap((r) => r.notes.parts), (p) => p.startCue),
@@ -48,7 +52,7 @@ export function mergeResults(kind, results) {
 /** cache={get,put}，只含结果，不含密钥；同样输入/模型/提示词版本可在刷新后继续。 */
 export async function runLongTask(kind, p, { identity, runChunk, cache, jobId, signal, onProgress = async () => {}, maxChars = 4500, generation = 0 } = {}) {
   const { cues, ...context } = p;
-  const chunks = splitCues(cues, maxChars);
+  const chunks = splitCues(cues, maxChars, kind === 'practice');
   if (!chunks.length) throw new ApiError('bad_request', '没有可处理的课文');
   let done = 0, total = chunks.length;
   const progress = (extra = {}) => onProgress({ done, total, state: 'running', ...extra });
@@ -71,7 +75,7 @@ export async function runLongTask(kind, p, { identity, runChunk, cache, jobId, s
       if (['max_tokens', 'input_too_large'].includes(e.code) || e.status === 413) {
         const size = chunk.reduce((n, c) => n + c.t.length + 20, 0);
         if (size > 600) {
-          const smaller = splitCues(chunk, Math.max(300, Math.floor(size / 2)));
+          const smaller = splitCues(chunk, Math.max(300, Math.floor(size / 2)), kind === 'practice');
           if (smaller.length > 1) { await cache.put(id, { children: smaller, at: Date.now() }); total += smaller.length - 1; const out = []; for (const sub of smaller) out.push(...await part(sub)); return out; }
         }
       }
