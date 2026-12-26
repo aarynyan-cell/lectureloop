@@ -6,7 +6,7 @@ import { displayCues, mediaStart } from '../lib/watch-core.js';
 import { byok, modelLabel } from '../lib/byok.js';
 import { fmtTime, download } from '../lib/util.js';
 
-const LANGUAGES = { en: '英语', fr: '法语', de: '德语', es: '西班牙语', it: '意大利语', ja: '日语', ko: '韩语', zh: '中文' };
+const LANGUAGES = { auto: '自动识别（英 / 法）', en: '英语', fr: '法语', 'en-fr': '英语（法语口音）' };
 const guard = (fn) => async (...args) => { try { await fn(...args); } catch (e) { toast(e.message, { kind: 'warn', ms: 7000 }); } };
 export function Watch({ route }) {
   const s = useWatch(), e = s.episode;
@@ -63,7 +63,7 @@ export function Watch({ route }) {
         <div class="watch-transport row wrap"><button class="btn" disabled=${!s.connected} onClick=${() => watch.command(s.player.paused ? 'play' : 'pause')}>${s.player.paused ? '▶ 继续播放' : 'Ⅱ 暂停'}</button><button class="btn" disabled=${!s.connected || !current} onClick=${() => watch.replay(current)}>↻ 重播这句</button><button class="btn" disabled=${!current} onClick=${() => watch.favorite(current)}>${favorites.some((f) => f.id === current?.id) ? '★ 已收藏' : '☆ 收藏台词'}</button><button class="btn ghost right" onClick=${() => watch.update({ blind: !e.blind })}>${e.blind ? '揭示字幕' : '只听声音'}</button></div>
       </div>
       <div class="watch-toolbar row wrap">
-        <label class="small">原文 <select aria-label="视频语言" disabled=${s.capture || s.asr.pending > 0} value=${e.language} onChange=${(ev) => watch.update({ language: ev.target.value })}>${Object.entries(LANGUAGES).map(([v, t]) => html`<option value=${v}>${t}</option>`)}</select></label>
+        <label class="small">语音 <select aria-label="视频语言" value=${e.language} onChange=${(ev) => watch.update({ language: ev.target.value })}>${Object.entries(LANGUAGES[e.language] ? LANGUAGES : {...LANGUAGES,[e.language]:e.language}).map(([v, t]) => html`<option value=${v}>${t}</option>`)}</select>${e.language === 'auto' && s.asr.language ? html`<span class="tiny muted"> 最近识别：${s.asr.language === 'fr' ? '法语' : '英语'}</span>` : ''}</label>
         <label class="small">译文 <select aria-label="译文语言" value=${e.target} onChange=${(ev) => watch.update({ target: ev.target.value })}>${Object.entries({ zh: '中文', en: '英语', fr: '法语' }).map(([v, t]) => html`<option value=${v}>${t}</option>`)}</select></label>
         <label class="row small"><input type="checkbox" checked=${e.autoTranslate} onChange=${(ev) => watch.update({ autoTranslate: ev.target.checked })} /> AI 翻译当前与已看台词</label>
         <label class="row small"><input type="checkbox" checked=${e.autoPause} onChange=${(ev) => watch.update({ autoPause: ev.target.checked })} /> 句末暂停</label>

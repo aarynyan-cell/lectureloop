@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parseSubtitles, activeCues, mediaStart, mediaEnd, safeContext, watchTask, sanitizeWatch, mergeTimedCues, mergeRanges, rangeCovered } from '../public/js/lib/watch-core.js';
 import { StreamingDownsampler } from '../public/js/lib/pcm.js';
-import { WatchASR } from '../public/js/lib/watch-asr.js';
+import { WatchASR, recognitionProfile } from '../public/js/lib/watch-asr.js';
 
 const sample = 'WEBVTT\n\n00:01.5 --> 00:03.250 align:start\n<v Alice>Hello &amp; welcome.</v>\n\n2\n00:00:04,000 --> 00:00:06,000\nSecond line.\n\n3\n00:00:07,000 --> 00:00:09,000\nFUTURE_CANARY_SECRET';
 test('watch parses SRT/VTT fractional timestamps, speaker tags, overlap and invalid input', () => {
@@ -51,6 +51,38 @@ test('streaming resampling retains fractional samples, avoiding hours-long clock
 });
 const job = { id: 'j1', data: btoa('audio'), start: 30, seconds: 10, rate: 1.5 };
 const waitIdle = async (q) => { for (let i = 0; i < 100 && q.running; i++) await new Promise((r) => setTimeout(r, 1)); };
+test('watch recognition profiles leave auto detection open and treat French-accented English as English', () => {
+  assert.equal(recognitionProfile().language, '');
+  assert.match(recognitionProfile().prompt, /Detect the spoken language; do not translate/);
+  assert.equal(recognitionProfile('fr').language, 'fr');
+  assert.equal(recognitionProfile('en').language, 'en');
+  assert.equal(recognitionProfile('en-fr').language, 'en');
+  assert.match(recognitionProfile('en-fr').prompt, /English with a French accent/);
+});
+test('queued speech keeps its language profile while later audio uses the new selection', async () => {
+  let language = 'auto', release;
+  const requests = [], outputs = [], statuses = [];
+  const result = (lang, text) => ({ language: lang, words: [{ w: text, s: 0, e: 1 }], segments: [] });
+  const q = new WatchASR({ config: () => ({ language }), onCues: c => outputs.push(c), onStatus: s => statuses.push(s), transcribe: req => {
+    requests.push(req);
+    return requests.length === 1 ? new Promise(r => { release = r; }) : Promise.resolve(result('en', 'Hello.'));
+  } });
+  q.add(job);
+  language = 'en-fr'; q.add({ ...job, id: 'accent' });
+  language = 'fr';
+  release(result('fr', 'Bonjour.')); await waitIdle(q);
+  assert.deepEqual(requests.map(r => r.language), ['', 'en']);
+  assert.match(requests[1].prompt, /French accent/);
+  assert.deepEqual(outputs.map(c => c[0].language), ['fr', 'en']);
+  assert.ok(statuses.some(s => s.language === 'fr'));
+  assert.equal(statuses.at(-1).language, 'en');
+  q.close();
+});
+test('silence cannot create a detected-language label', async () => {
+  let status;
+  const q = new WatchASR({ config: () => ({ language: 'auto' }), onCues: () => {}, onStatus: s => { status = s; }, transcribe: async () => ({ language: 'fr', words: [{ w: '.', s: 0, e: 1 }], segments: [] }) });
+  q.add(job); await waitIdle(q); assert.equal(status.language, ''); q.close();
+});
 test('watch ASR maps audio time through playback speed; retains failed job for manual retry', async () => {
   let calls = 0, output, pauses = 0;
   const q = new WatchASR({ config: () => ({}), onCues: (c) => { output = c; }, onPause: () => pauses++, wait: async () => {}, transcribe: async () => {

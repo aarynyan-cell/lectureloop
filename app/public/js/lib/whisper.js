@@ -81,7 +81,8 @@ export function parseTranscription(j, offset = 0) {
   let words = (Array.isArray(j?.words) ? j.words : []).map((w) => ({ w: String(w.word ?? w.text ?? '').trim(), s: +w.start + offset, e: +w.end + offset })).filter((w) => w.w && Number.isFinite(w.s) && Number.isFinite(w.e));
   if (!words.length && segs.length) words = wordsFromSegments(segs);
   else words = attachPunctuation(words, segs);
-  return { text: String(j?.text || '').trim(), words, segments: segs, duration: +j?.duration || 0 };
+  const language = { english: 'en', french: 'fr', en: 'en', fr: 'fr' }[String(j?.language || '').toLowerCase()] || '';
+  return { text: String(j?.text || '').trim(), words, segments: segs, duration: +j?.duration || 0, language };
 }
 
 const bare = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');

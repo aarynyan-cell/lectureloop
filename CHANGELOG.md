@@ -2,6 +2,7 @@
 
 ## 0.4.3 — 2026-12-26
 
+- Default new videos to automatic English/French speech detection, with explicit English, French and French-accented English profiles. Save detected language per speech segment; language changes apply to newly queued audio.
 - Stabilize the playback-speed menu during frequent player updates by preserving the control and using string option values.
 - Display delayed live speech in the workspace and video overlay, clearly labelled as recently recognized; preserve original timestamps for replay and suppress stale captions after seeking.
 - Simplify the extension to “Start learning” with explicit live dictation enabled by default, and distinguish the webpage location from local/cloud model selection.

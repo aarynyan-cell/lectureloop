@@ -1,6 +1,11 @@
 // Bounded speech queue. Audio lives in memory only; errors pause capture instead of growing for hours.
 import { transcribeAudio, filterHallucinations, joinWords } from './whisper.js';
 import { delay } from './request-queue.js';
+export function recognitionProfile(mode = 'auto') {
+  const language = mode === 'auto' ? '' : mode === 'en-fr' ? 'en' : mode;
+  const hint = mode === 'en-fr' ? 'The speaker is speaking English with a French accent. Transcribe the English words, not phonetic spellings or a French translation.' : mode === 'fr' ? 'The speaker is speaking French. Preserve French accents and spoken contractions.' : mode === 'auto' ? 'Speech may be English, French, or English spoken with a French accent. Detect the spoken language; do not translate it.' : 'The speaker is speaking English.';
+  return { language, prompt: `${hint} Preserve natural dialogue, contractions and slang. Do not invent speech during silence.` };
+}
 export class WatchASR {
   constructor({ config, covered = () => false, onCues, onStatus = () => {}, onPause = () => {}, transcribe = transcribeAudio, wait = delay }) {
     Object.assign(this, { config, covered, onCues, onStatus, onPause, transcribe, wait });
@@ -11,9 +16,9 @@ export class WatchASR {
     if (!job || !Number.isFinite(job.start) || job.start < 0 || !Number.isFinite(job.rate) || job.rate < .25 || job.rate > 3 || !Number.isFinite(job.seconds) || job.seconds <= 0 || job.seconds > 22 || typeof job.data !== 'string' || job.data.length > 1000000) return;
     if (this.covered(job)) return;
     if (this.jobs.length >= 12) { this.paused = true; this.onPause('转写积压已达上限，已停止采集。请等待队列处理后从遗漏处继续播放。'); return; }
-    this.jobs.push(job); this.status(); this.pump();
+    this.jobs.push({ ...job, recognitionMode: this.config().language || 'auto' }); this.status(); this.pump();
   }
-  status(error = '') { this.onStatus({ pending: this.jobs.length, running: this.running, done: this.done, paused: this.paused, error }); }
+  status(error = '') { this.onStatus({ pending: this.jobs.length, running: this.running, done: this.done, paused: this.paused, language: this.detectedLanguage || '', error }); }
   async pump() {
     if (this.running || this.paused || this.ctl.signal.aborted) return;
     this.running = true;
@@ -24,7 +29,8 @@ export class WatchASR {
       for (let attempt = 0; attempt < 3 && !this.ctl.signal.aborted; attempt++) {
         try {
           const bytes = Uint8Array.from(atob(job.data), (c) => c.charCodeAt(0));
-          const result = await this.transcribe({ ...this.config(), blob: new Blob([bytes], { type: 'audio/wav' }), signal: this.ctl.signal, prompt: 'Natural spoken dialogue. Preserve contractions, slang and the original language.' });
+          const profile = recognitionProfile(job.recognitionMode);
+          const result = await this.transcribe({ ...this.config(), ...profile, blob: new Blob([bytes], { type: 'audio/wav' }), signal: this.ctl.signal });
           if (this.ctl.signal.aborted) break;
           const { words } = filterHallucinations(result);
           const cues = []; let batch = [];
@@ -35,10 +41,11 @@ export class WatchASR {
             const text = joinWords(batch);
             // Silence can produce punctuation even when Whisper reports high confidence.
             // Keep short replies, numbers and every script; reject only non-speech cues.
-            if (end > start && /[\p{L}\p{N}]/u.test(text)) cues.push({ id: `a-${job.id}-${cues.length}`, start, end, text, source: 'asr' });
+            if (end > start && /[\p{L}\p{N}]/u.test(text)) cues.push({ id: `a-${job.id}-${cues.length}`, start, end, text, source: 'asr', language: result.language || profile.language || '' });
             batch = [];
           };
           for (const w of words) { if (w.s < 0 || w.s > job.seconds || w.e > job.seconds + .5) continue; batch.push(w); if (/[.!?。？！]$/.test(w.w) || w.e - batch[0].s >= 6) flush(); } flush();
+          if (cues.length && ['en', 'fr'].includes(result.language || profile.language)) this.detectedLanguage = result.language || profile.language;
           await this.onCues(cues, job); this.jobs.shift(); this.done++; ok = true; break;
         } catch (e) {
           if (this.ctl.signal.aborted) break;

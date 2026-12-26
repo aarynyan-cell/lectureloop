@@ -39,7 +39,8 @@ function queues({ keepASR = false } = {}) {
     process: async (ids, signal) => {
       const e = state.episode; if (e?.id !== episodeId) return;
       const selected = ids.map((id) => e.cues.find((c) => c.id === id)).filter((c) => c && e.seen[c.id] && !c.tr?.[e.target]);
-      if (!selected.length || e.target === e.language) return;
+      const source = e.language === 'en-fr' ? 'en' : e.language;
+      if (!selected.length || e.target === source) return;
       const items = selected.map((c, i) => ({ i, t: c.text }));
       // Context precedes the earliest item; no title, URL, full script, or skipped scenes.
       const context = safeContext(e, selected[0]);
@@ -49,7 +50,7 @@ function queues({ keepASR = false } = {}) {
         if (!map.size) return;
         change({ cues: state.episode.cues.map((c) => map.has(c.id) ? { ...c, tr: { ...c.tr, [e.target]: map.get(c.id) } } : c) }); captions();
       };
-      const r = await aiWatch({ mode: 'translate', items, context, source: e.language, target: e.target }, { signal, onPartial: apply });
+      const r = await aiWatch({ mode: 'translate', items, context, source, target: e.target }, { signal, onPartial: apply });
       apply(r);
       if (r.missing?.length) throw new Error(`${r.missing.length} 句未能译好，其他译文已保存。可重试这几句，听写会继续。`);
     },
@@ -73,7 +74,7 @@ export const watch = {
     emit({ loaded: true, episodes });
   },
   async create({ title = '未命名视频', url = '' } = {}) {
-    const e = { id: uid('w_'), title, url, language: 'en', target: 'zh', cues: [], seen: {}, favorites: [], offset: 0, position: 0, autoTranslate: false, autoPause: false, blind: false, createdAt: Date.now(), updatedAt: Date.now() };
+    const e = { id: uid('w_'), title, url, language: 'auto', target: 'zh', cues: [], seen: {}, favorites: [], offset: 0, position: 0, autoTranslate: true, autoPause: false, blind: false, createdAt: Date.now(), updatedAt: Date.now() };
     await this.select(e); return e;
   },
   async select(e) {
@@ -169,7 +170,7 @@ export const watch = {
     const context = safeContext(e, c);
     explainCtl?.abort(); const ctl = new AbortController(); explainCtl = ctl; emit({ explaining: c.id });
     try {
-      const result = await aiWatch({ mode: 'explain', items: [{ i: 0, t: c.text }], context, source: e.language, target: e.target }, { signal: ctl.signal });
+      const result = await aiWatch({ mode: 'explain', items: [{ i: 0, t: c.text }], context, source: c.language || (e.language === 'en-fr' ? 'en' : e.language), target: e.target }, { signal: ctl.signal });
       if (ctl.signal.aborted || state.episode?.id !== e.id) return;
       change({ cues: state.episode.cues.map((x) => x.id === c.id ? { ...x, explanations: { ...x.explanations, [e.target]: result } } : x) }, true);
       return result;

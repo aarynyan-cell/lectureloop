@@ -102,6 +102,16 @@ test('转写客户端：请求字段（模型、语言、提示词、词/段时�
   assert.equal(r.segments[0].s, 100);
 });
 
+test('automatic transcription omits the language constraint and normalizes detected English/French', async () => {
+  const r = await W.transcribeAudio({ key: 'test', blob: new Blob(['audio'], { type: 'audio/wav' }), language: '', fetchImpl: fakeFetch(200, { ...okBody, language: 'french' }) });
+  assert.equal(fakeFetch.last.init.body.has('language'), false);
+  assert.equal(r.language, 'fr');
+  assert.equal(W.parseTranscription({ language: 'English' }).language, 'en');
+  assert.equal(W.parseTranscription({ language: 'en' }).language, 'en');
+  assert.equal(W.parseTranscription({}).language, '');
+  assert.equal(W.parseTranscription({ language: 'Spanish' }).language, '');
+});
+
 test('转写客户端：没有 words 时用 segments 按字数摊开时间；词数和 segment 对不上时保留原词，不乱改', () => {
   const r = W.parseTranscription({ segments: [{ start: 2, end: 6, text: 'one two three four' }] });
   assert.deepEqual(r.words.map((w) => w.w), ['one', 'two', 'three', 'four']);
