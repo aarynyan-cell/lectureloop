@@ -41,3 +41,13 @@ test('a stale video script removes its overlay after extension reload or synchro
  }
  const h=harness();h.call({type:'ATTACH'});h.chrome.runtime.sendMessage=async()=>{throw new Error('No receiving end');};h.tick();await new Promise(r=>setImmediate(r));assert.equal(h.overlay(),undefined);
 });
+test('reconnecting from an old saved position cannot hide new live captions before that position',()=>{
+ const h=harness();h.video.currentTime=10;h.call({type:'ATTACH'});
+ h.call({type:'CAPTIONS',live:true,since:420,cues:[]});
+ for(let t=11;t<=18;t++){h.video.currentTime=t;h.tick();}
+ h.call({type:'CAPTIONS',live:true,since:10,cues:[{id:'fresh',source:'asr',start:11,end:14,text:'New speech.',translation:'新的语音。'}]});h.tick();
+ assert.equal(h.overlay().style.display,'block');assert.equal(h.overlay().shadow.getElementById('original').textContent,'New speech.');
+ h.video.currentTime=60;h.tick();
+ h.call({type:'CAPTIONS',live:true,since:10,cues:[{id:'fresh',source:'asr',start:11,end:14,text:'New speech.'}]});h.tick();
+ assert.equal(h.overlay().style.display,'none','an older workspace message cannot undo a real forward seek');
+});

@@ -55,7 +55,11 @@
     if (m.type === 'PROBE') { video = findVideo(); reply({ video: !!video, url: location.href, title: document.title.slice(0, 180) }); return; }
     if (m.type === 'ATTACH') { remove(); attached = true; video = findVideo(); timer = setInterval(tick, 150); tick(); }
     if (m.type === 'DETACH') remove();
-    if (m.type === 'CAPTIONS') { cues = m.cues.filter((c) => Number.isFinite(c.start) && Number.isFinite(c.end) && c.end > c.start).map((c) => ({ ...c, text: String(c.text || '').slice(0, 4000), translation: String(c.translation || '').slice(0, 4000) })); autoPause = !!m.autoPause; blind = !!m.blind; live = !!m.live; liveSince = Math.max(liveSince, Number(m.since) || 0); }
+    if (m.type === 'CAPTIONS') { cues = m.cues.filter((c) => Number.isFinite(c.start) && Number.isFinite(c.end) && c.end > c.start).map((c) => ({ ...c, text: String(c.text || '').slice(0, 4000), translation: String(c.translation || '').slice(0, 4000) })); autoPause = !!m.autoPause; blind = !!m.blind; live = !!m.live;
+      // Reconnecting can briefly deliver the workspace's old saved position.
+      // A seek floor in the video's future must not suppress all new live ASR.
+      liveSince = Math.min(video?.currentTime || 0, Math.max(liveSince, Number(m.since) || 0));
+    }
     if (m.type === 'COMMAND' && video && attached) {
       if (m.command === 'play') { replayEnd = null; video.play().catch(() => msg({type:'PLAYER_ERROR',error:'浏览器阻止了自动播放，请先在原视频页面点一次播放，再重播这句。'})); }
       if (m.command === 'pause') video.pause();
