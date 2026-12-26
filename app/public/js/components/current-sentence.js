@@ -2,22 +2,24 @@
 import { html, useState, useEffect, useRef, useMemo } from '../h.js';
 import { Modal } from './ui.js';
 import { SpeakerBadge } from './speakers.js';
+import { copiedGloss } from '../lib/gloss-result.js';
 import { lookupGloss } from '../lib/gloss.js';
 import { tokenize, groupWords, lookupText, wordKey } from '../lib/reading.js';
 import { fmtTime } from '../lib/util.js';
 
 function WordSheet({ selection, source, course, settings, saved, onSave, onClose }) {
-  const [gloss, setGloss] = useState(saved?.gloss || saved?.def?.zh || saved?.reason || '');
+  const stored=saved?.gloss || saved?.def?.zh || saved?.reason || '';
+  const [gloss, setGloss] = useState(copiedGloss(selection.word,stored)?'':stored);
   const [saving, setSaving] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [done, setDone] = useState(!!saved);
   const dirty = useRef(false), panel = useRef(), close = useRef(), speaking = useRef(false);
   useEffect(() => {
     const ctl = new AbortController(), previous = document.activeElement;
     close.current?.focus();
-    if (!saved) {
+    if (!stored.trim() || copiedGloss(selection.word,stored)) {
       setBusy(true);
       lookupGloss(selection.word, { source, context: [selection.cue.text], course, settings, signal: ctl.signal, wordCard: true }).then(r => {
         if (ctl.signal.aborted) return;
-        if (!dirty.current) setGloss(r.gloss);
+        if (!dirty.current) { setGloss(r.gloss); if(saved && r.gloss)dirty.current=true; }
         setError(r.err || ''); setBusy(false);
       });
     }

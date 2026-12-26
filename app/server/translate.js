@@ -1,6 +1,7 @@
 // 翻译 Provider 链：Google Cloud Translation（Basic v2）→ Claude → 报错（前端再降级到浏览器内置 Translator）。
 // 选型依据见 docs/01-PRD.md §9.3。
 import { AiError, askJson, claudeEnabled, FAST_MODEL } from './claude.js';
+import { resolveGloss } from '../public/js/lib/gloss-result.js';
 import { translateTask, glossTask, alignTranslation } from '../public/js/lib/ai-tasks.js';
 
 const GOOGLE_URL = () => process.env.GOOGLE_TRANSLATE_ENDPOINT || 'https://translation.googleapis.com/language/translate/v2';
@@ -72,7 +73,8 @@ async function viaGoogle(items, source, target) {
 
 // ---------- Claude ----------
 async function viaClaude({ items, source, context = [], glossary = [], accent, fixes = [], background = '', mode }, target) {
-  const task = mode === 'gloss' ? glossTask({ items, source, context, glossary, accent, fixes, background }) : translateTask({ items, source, target, context, glossary, accent, fixes });
+  if(mode==='gloss')return resolveGloss({items,source,context,glossary,accent,fixes,background},async p=>(await askJson({model:FAST_MODEL(),...glossTask(p)})).data);
+  const task = translateTask({ items, source, target, context, glossary, accent, fixes });
   const { data } = await askJson({ model: FAST_MODEL(), ...task });
   const out = alignTranslation(items, data);
   if (!out) throw new AiError('bad_json', '翻译结果为空', 502);

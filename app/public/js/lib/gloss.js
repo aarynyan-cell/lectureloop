@@ -1,4 +1,5 @@
 // 课堂笔记里的英语词 → 中文释义。顺序：课程术语表（自己写的最可信）→ 内置的领域词典（离线、立刻）→ AI / 翻译服务（结合课堂上下文）。
+import { validChineseGloss } from './gloss-result.js';
 import { DOMAIN } from './glossary.js';
 import { translate, translateAvailable } from './api.js';
 import { courseHints } from './glossary.js';
@@ -41,6 +42,7 @@ export async function lookupGloss(text, { context = [], course = null, settings 
     const h = courseHints(course, settings, { maxFixes: 20 });
     const r = await translate({ source, targets: ['zh'], items: [{ i: 0, t: text }], context, glossary: h.glossary.slice(0, 80), accent: h.accent, fixes: h.fixes, background: h.background.slice(0, 600), mode: wordCard || isTerm(text) ? 'gloss' : 'translate' }, { signal });
     const gloss = r.results?.zh?.[0]?.t || '';
+    if (!validChineseGloss(gloss)) return {gloss:'',src:'none',err:'模型未返回有效中文释义，请重试或手动填写'};
     const out = { gloss, src: gloss ? 'ai' : 'none', ...(gloss ? {} : { err: '没有查到释义' }) };
     if (gloss) { if (cache.size >= 300) cache.delete(cache.keys().next().value); cache.set(key, out); }
     return out;

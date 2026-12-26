@@ -49,7 +49,7 @@ test('提示词：口音说明、已知听错、课程背景进入笔记 / 语�
   const t = A.translateTask({ items: [{ i: 0, t: 'a dog product' }], source: 'en', target: 'zh', ...hints });
   assert.match(t.system, /strong French accent/); assert.match(t.system, /known mis-hearings/); assert.ok(t.system.length < 1400, '实时翻译的提示词要短');
   const g = A.glossTask({ items: [{ i: 0, t: 'margin' }], context: ['the margin is'], ...hints });
-  assert.match(g.system, /bilingual dictionary/); assert.match(g.user, /0\|margin/); assert.match(g.user, /the margin is/);
+  assert.match(g.system, /bilingual dictionary/); assert.deepEqual(JSON.parse(g.user).words,[{i:0,original:'margin'}]); assert.match(g.user, /the margin is/);
   // 没有口音设置时不加口音段落
   assert.ok(!A.notesTask({ cues: [], accent: 'none' }).system.includes('native French speaker'));
   assert.ok(!A.translateTask({ items: [], source: 'en', target: 'zh' }).system.includes('French accent'));

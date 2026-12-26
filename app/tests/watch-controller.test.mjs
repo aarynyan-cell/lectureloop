@@ -52,3 +52,24 @@ test('word favorites persist with definitions and source cues through edits and 
   assert.equal(stored.cueId,'s0');assert.equal(stored.quote,'First line');assert.equal(stored.gloss,'首个');
   watch.disconnect();
 });
+
+test('connected review settles YouTube overshoot and opens the saved source without disconnecting',async()=>{
+ const commands=[];let receive;
+ const previous=globalThis.chrome;
+ globalThis.chrome={runtime:{connect:()=>({postMessage:m=>commands.push(m),disconnect(){},onMessage:{addListener:fn=>{receive=fn;}},onDisconnect:{addListener(){}}})}};
+ try{
+  const e=await watch.create({title:'Connected review fixture',url:'https://example.test/connected-review'});
+  const cues=[{id:'r1',start:39.4,end:43.7,text:'A bright morning.'},{id:'r2',start:43.7,end:46.5,text:'A misty afternoon.'}];
+  watch.update({autoTranslate:false,cues,seen:{r1:true,r2:true}});await watch.flush();
+  await watch.connect('a'.repeat(32),'review-test');receive({type:'CONNECTED',url:e.url,title:e.title,capture:false});
+  for(let i=0;i<30&&!watchState().connected;i++)await new Promise(r=>setImmediate(r));
+  assert.equal(watchState().connected,true);
+  watch.replay(cues[0]);watch.player({time:39.5,duration:900,paused:false,rate:1});watch.player({time:43.82,duration:900,paused:true,rate:1});
+  assert.equal(watchState().replayCueId,'r1');assert.ok(watchState().player.time<43.7);
+  const settle=commands.filter(x=>x.type==='COMMAND').at(-1);assert.equal(settle.command,'seek');assert.ok(settle.value<43.7);
+  await watch.openCue(e,'r2');assert.equal(watchState().connected,true);assert.equal(watchState().replayCueId,null);
+  assert.ok(commands.some(x=>x.type==='COMMAND'&&x.command==='seek'&&Math.abs(x.value-43.701)<.001));
+  assert.match(location.hash,/cue=r2/);
+  watch.disconnect();await watch.flush();
+ }finally{globalThis.chrome=previous;}
+});

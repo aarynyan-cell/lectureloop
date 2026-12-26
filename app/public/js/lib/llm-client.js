@@ -6,6 +6,7 @@ import { requests, requestBucket, ratePolicy, estimateTokens } from './request-q
 import { ApiError } from './errors.js';
 import { watchTask, sanitizeWatch } from './watch-core.js';
 import { practiceTask, sanitizePractice } from './practice-core.js';
+import { resolveGloss } from './gloss-result.js';
 import { askOllama } from './ollama.js';
 import { byok } from './byok.js';
 import { PROVIDERS, detectProvider, pickModels } from './providers.js';
@@ -123,7 +124,8 @@ export async function languageInBrowser(p, options = {}) {
 export async function translateInBrowser({ source, targets, items, context = [], glossary = [], accent, fixes = [], background = '', mode }, sel = byok.sel('fast'), options = {}) {
   const results = {};
   await Promise.all(targets.filter((t) => t !== source).map(async (target) => {
-    const task = mode === 'gloss' ? glossTask({ items, source, context, glossary, accent, fixes, background }) : translateTask({ items, source, target, context, glossary, accent, fixes });
+    if(mode==='gloss'){results[target]=await resolveGloss({items,source,context,glossary,accent,fixes,background},async p=>(await ask(sel,glossTask(p),options)).data,options);return;}
+    const task = translateTask({ items, source, target, context, glossary, accent, fixes });
     const { data } = await ask(sel, task, options);
     const out = alignTranslation(items, data);
     if (!out) throw new ApiError('bad_json', '翻译结果为空');

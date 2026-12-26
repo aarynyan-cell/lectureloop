@@ -27,7 +27,7 @@ export function Watch({ route }) {
   useEffect(()=>{if(route.query.cue&&e){setSelected(route.query.cue);const index=e.cues.findIndex(c=>c.id===route.query.cue);if(index>=0){setPage(Math.floor(index/80));setFollow(false);if(canPlay)watch.command('seek',{time:mediaStart(e.cues[index],e)});}}},[route.query.cue,e?.id,canPlay]);
   const live = (s.connected||s.microphone) && !!(s.capture || s.asr.running || s.asr.pending);
   const display = displayCues(e, s.player, { live, since: s.liveSince });
-  const active = display.cues, current = active[0] || (!live ? previousSeenCue(e, s.player.time, mediaStart) : null);
+  const active = display.cues, current = e?.cues.find(c=>c.id===s.replayCueId) || active[0] || (!live ? previousSeenCue(e, s.player.time, mediaStart) : null);
   // Keep the native menu intact during 150 ms player ticks; DOM select values are strings.
   const speedControl = useMemo(() => html`<select aria-label="播放速度" disabled=${!canPlay} value=${String(s.player.rate || 1)} onChange=${(ev) => watch.command('rate', { value: Number(ev.currentTarget.value) })}>${['0.5', '0.75', '1', '1.25', '1.5', '2'].map(v => html`<option value=${v}>${v}×</option>`)}</select>`, [canPlay, s.player.rate]);
   const focus = e?.cues.find((c) => c.id === selected) || current;
