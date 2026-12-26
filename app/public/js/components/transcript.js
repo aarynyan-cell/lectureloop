@@ -5,7 +5,7 @@ import { hideFillers, highlightParts, partOf } from '../lib/text.js';
 import { phraseRegex } from '../lib/glossary.js';
 import { SpeakerBadge } from './speakers.js';
 import { PlayerSentence } from './current-sentence.js';
-import { actions } from '../store.js';
+import { actions, getCourse } from '../store.js';
 import { Hl, LANG_SHORT } from './ui.js';
 import { PartRenameDialog } from './dialogs.js';
 
@@ -119,7 +119,7 @@ export function Transcript({ lesson, cues, player, stuckSet, settings, focusCue,
   };
 
   return html`<div class=${'pane reader-pane' + (blind ? ' blind' : '')}>
-    <${PlayerSentence} key=${lesson.id} player=${player} cues=${cues} source=${lesson.srcLang} recordingId=${lesson.recordingId} trLang=${tlang} showTr=${showTr} blind=${blind} savedWords=${lesson.language?.vocab || []} settings=${settings} onSaveWord=${(word,cue,gloss)=>actions.addVocabTerm(lesson.id,word,cue.i,{gloss,context:cue.text})}/>
+    <${PlayerSentence} key=${lesson.id} player=${player} cues=${cues} course=${getCourse(lesson.courseId)} source=${lesson.srcLang} recordingId=${lesson.recordingId} trLang=${tlang} showTr=${showTr} blind=${blind} savedWords=${lesson.language?.vocab || []} settings=${settings} onSaveWord=${(word,cue,gloss)=>actions.addVocabTerm(lesson.id,word,cue.i,{gloss,context:cue.text})}/>
     <div class="transcript-history" ref=${box}>
     <div class="tool">
       ${langs.length > 0 && html`<div class="seg" role="group" aria-label="译文">${langs.map((l) => html`<button class=${showTr && tlang === l ? 'on' : ''} onClick=${() => { actions.setSetting('trLang', l); actions.setSetting('showTr', showTr && tlang === l ? false : true); }}>${LANG_SHORT[l]}</button>`)}</div>`}

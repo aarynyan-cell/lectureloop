@@ -2,7 +2,7 @@ import { PCMBlocks } from './recording-core.js';
 import { Chunker, StreamingDownsampler, encodeWav } from './pcm.js';
 let ctx, stream, proc, source, mute, chunker, resampler, player = null, origin = 0, rate = 1, generation = 0, sequence = 0, run = crypto.randomUUID();
 let pending = Promise.resolve(), archive, archivePending=0;
-let lastMeter = 0, epoch = 0, flushRequest;
+let lastMeter = 0, epoch = 0, flushRequest, lastPlayerAdvanceAt = 0, stalled = false;
 const send = async (m) => {
   try {
     if (!globalThis.chrome?.runtime?.id) throw new Error('Extension context ended');
@@ -57,7 +57,12 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   (async () => {
     if (m.type === 'STOP_CAPTURE') { await stop(!!m.flush); return { ok: true }; }
     if (m.type === 'PLAYER') {
-      const p = m.player, discontinuity = !player || p.seeking || p.missing || p.paused !== player.paused || p.rate !== player.rate || Math.abs(p.time - player.time) > 1.5 * (p.rate || 1);
+      const p = m.player, now = Date.now();
+      const advanced = !player || Math.abs(p.time - player.time) > 0.01;
+      if (advanced) lastPlayerAdvanceAt = now;
+      const nowStalled = !!(p && !p.paused && !p.seeking && !p.missing && lastPlayerAdvanceAt && now - lastPlayerAdvanceAt > 800);
+      const discontinuity = !player || p.seeking || p.missing || p.paused !== player.paused || p.rate !== player.rate || nowStalled !== stalled || Math.abs(p.time - player.time) > 1.5 * (p.rate || 1);
+      stalled = nowStalled;
       if (discontinuity) { chunker?.flush(); player = p; reset(); } else player = p;
     }
     if (m.type === 'START_CAPTURE') {
@@ -77,7 +82,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       proc.port.onmessage = ({ data }) => {
         if (data.type === 'FLUSHED') { if (data.id === flushRequest?.id) flushRequest.finish(); return; }
         if (gen !== generation || data.type !== 'PCM' || data.epoch !== epoch) return;
-        const samples = data.samples, playing = player && !player.paused && !player.seeking && !player.missing;
+        const samples = data.samples, playing = player && !player.paused && !player.seeking && !player.missing && !stalled;
         if (playing) { const pcm=resampler.feed(samples); chunker?.feed(pcm); archive?.feed(pcm); }
         if (Date.now() - lastMeter >= 1000) { lastMeter = Date.now(); let energy = 0; if (playing) for (const x of samples) energy += x * x; send({ type: 'CAPTURE_STATUS', level: Math.sqrt(energy / samples.length), buffered: chunker?.sec || 0 }); }
       };

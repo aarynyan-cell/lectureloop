@@ -9,18 +9,35 @@ export function segmentAt(segments, time) { return segments.filter(s => s.start 
 export function nextSegment(segments, time) { return segments.filter(s => s.end > time + .025).sort((a,b) => a.start - b.start || b.savedAt - a.savedAt)[0]; }
 export function speakerLetter(index) { let s = ''; do { s = String.fromCharCode(65 + index % 26) + s; index = Math.floor(index / 26) - 1; } while (index >= 0); return s; }
 const cosine = (a,b) => { if (!a?.length || a.length !== b?.length) return -1; let dot=0,aa=0,bb=0; for(let i=0;i<a.length;i++){dot+=a[i]*b[i];aa+=a[i]*a[i];bb+=b[i]*b[i];}return dot/Math.sqrt(aa*bb||1); };
+const normalizeVec = (v) => { let norm = 0; for (let i = 0; i < v.length; i++) norm += v[i] * v[i]; norm = Math.sqrt(norm) || 1; return v.map((x) => x / norm); };
 // Match only within this material. Never infer identity, gender, nationality or names.
-export function matchSpeakers(profiles = [], incoming = [], threshold = .58) {
-  const out = structuredClone(profiles), mapping = {}, used = new Set();
-  for (const p of incoming) {
-    if (!Array.isArray(p.embedding) || !p.embedding.length || !p.embedding.every(Number.isFinite)) continue;
-    const ranked = out.map((x,i)=>({i,score:cosine(x.embedding,p.embedding)})).filter(x=>!used.has(x.i)).sort((a,b)=>b.score-a.score);
-    let index = ranked[0]?.score >= threshold ? ranked[0].i : -1;
-    if(index < 0) { if(out.length>=32) continue; index=out.length;out.push({id:speakerLetter(index),name:'',embedding:p.embedding,count:0}); }
-    const old=out[index], n=Math.min(old.count||0,20); old.embedding=old.embedding.map((x,i)=>(x*n+p.embedding[i])/(n+1));old.count=n+1;
-    used.add(index);mapping[p.speaker]=old.id;
+export function matchSpeakers(profiles = [], incoming = [], threshold = .58, aliases = {}) {
+  const out = structuredClone(profiles), mapping = {}, usedProfiles = new Set(), usedIncoming = new Set();
+  const valid = incoming.filter((p) => Array.isArray(p.embedding) && p.embedding.length && p.embedding.every(Number.isFinite));
+  const pairs = [];
+  for (let vi = 0; vi < valid.length; vi++) {
+    for (let pi = 0; pi < out.length; pi++) {
+      if (aliases?.[out[pi].id]) continue;
+      const score = cosine(out[pi].embedding, valid[vi].embedding);
+      if (score >= threshold) pairs.push({ vi, pi, score });
+    }
   }
-  return {profiles:out,mapping};
+  pairs.sort((a, b) => b.score - a.score);
+  for (const { vi, pi } of pairs) {
+    if (usedIncoming.has(vi) || usedProfiles.has(pi)) continue;
+    usedIncoming.add(vi); usedProfiles.add(pi);
+    const old = out[pi], n = Math.min(old.count || 0, 20), emb = valid[vi].embedding;
+    old.embedding = normalizeVec(old.embedding.map((x, i) => (x * n + emb[i]) / (n + 1)));
+    old.count = n + 1;
+    mapping[valid[vi].speaker] = old.id;
+  }
+  for (let vi = 0; vi < valid.length; vi++) {
+    if (usedIncoming.has(vi) || out.length >= 32) continue;
+    const p = valid[vi], id = speakerLetter(out.length);
+    out.push({ id, name: '', embedding: normalizeVec(p.embedding), count: 1 });
+    mapping[p.speaker] = id;
+  }
+  return { profiles: out, mapping };
 }
 export const cueKey = c => String(c.id ?? `${c.start}:${c.end}`);
 export function cueSpeakers(record, cue) {

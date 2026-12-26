@@ -56,7 +56,7 @@ export function Home({ journal = false } = {}) {
         <button class="btn lg" onClick=${() => navigate(due.length ? '/drill' : '/library')}>${due.length ? '▶ 开始' : '去课程库'}</button>
       </div>
       <div class="card"><h3>🎙 开始上课</h3><p class="small muted">实时字幕 + 翻译 + 录音，一键标记没听懂。没有麦克风可用演示课堂体验。</p><button class="btn primary" onClick=${() => navigate('/live')}>进入上课模式</button></div>
-      <div class="card"><h3>▷ 看剧学语言</h3><p class="small muted">连接在线视频，同步双语字幕、逐句重播，收藏想学的表达。</p><button class="btn primary" onClick=${() => navigate('/watch')}>进入看剧模式</button></div>
+      ${!journal && html`<div class="card"><h3>▷ 看剧学语言</h3><p class="small muted">连接在线视频，同步双语字幕、逐句重播，收藏想学的表达。</p><button class="btn primary" onClick=${() => navigate('/watch')}>进入看剧模式</button></div>`}
       <div class="card"><h3>📥 导入转录</h3><p class="small muted">支持语音备忘录导出的 .docx、txt、srt、vtt，可附带录音。</p><button class="btn" onClick=${() => actions.setUi({ importOpen: true })}>导入课堂</button></div>
     </div>
 

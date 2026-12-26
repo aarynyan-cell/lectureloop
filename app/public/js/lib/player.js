@@ -69,7 +69,10 @@ class TtsEngine {
     const chunks = this.voice && this.voice.localService === false ? chunkForTts(this.cues[i].text) : [this.cues[i].text];
     const speakChunk = (k) => {
       if (my !== this.token || !this._playing) return;
-      if (k >= chunks.length) return this._speak(i + 1);
+      if (k >= chunks.length) {
+        if (this.stopAtCue != null && i >= this.stopAtCue) { this._playing = false; this._t = Math.max(this.cues[i].start, this.cues[i].end - 0.02); this.stopAtCue = null; this.onUpdate?.(); return; }
+        return this._speak(i + 1);
+      }
       const u = new SpeechSynthesisUtterance(chunks[k]);
       u.lang = this.voice?.lang || this.lang; u.rate = clamp(this.rate, 0.5, 2);
       if (this.voice) u.voice = this.voice;
@@ -147,8 +150,8 @@ export class Player {
     const t = this.engine?.time ?? 0;
     this.engine?.dispose();
     let e;
-    if (want === 'audio' && this.recordingId) { e = new SegmentedEngine(this.recordingId, this.duration); await e.ready(); if(!e.segments.length && this.blob){e.dispose();e=new AudioEngine(this.blob,this.duration);await e.ready();} this.duration = e.duration || this.duration; }
-    else if (want === 'audio' && this.blob) { e = new AudioEngine(this.blob, this.duration); await e.ready(); this.duration = e.duration || this.duration; }
+    if (want === 'audio' && this.recordingId) { e = new SegmentedEngine(this.recordingId, this.duration); await e.ready(); if(!e.segments.length && this.blob){e.dispose();e=new AudioEngine(this.blob,this.duration);await e.ready();} this.duration = Math.max(e.duration || 0, this.duration || 0); }
+    else if (want === 'audio' && this.blob) { e = new AudioEngine(this.blob, this.duration); await e.ready(); this.duration = Math.max(e.duration || 0, this.duration || 0); }
     else if (want === 'tts' && this.ttsOk) e = new TtsEngine(this.cues, this.lang, this.duration, this.ttsVoice);
     else e = new ClockEngine(this.duration);
     e.setRate(this.rate);
@@ -166,7 +169,7 @@ export class Player {
   }
   updateRecording(record) {
     if (!(this.engine instanceof SegmentedEngine)) return;
-    this.engine.setRecording(record);this.duration=this.engine.duration;this.emit('state',this.state);
+    this.engine.setRecording(record);this.duration=Math.max(this.engine.duration||0,this.duration||0);this.emit('state',this.state);
   }
   async useEngine(kind) {
     const was = this.engine?.playing;
@@ -177,12 +180,12 @@ export class Player {
 
   play() {
     if (!this.engine) return;
-    if (this.engine.time >= this.duration - 0.1) this.engine.seek(0);
+    if (!this.loop && this.engine.time >= this.duration - 0.1) this.engine.seek(0);
     this.engine.play();
     this._startRaf();
     this.emit('state', this.state);
   }
-  pause() { this.engine?.pause(); this._tick(false); this.emit('state', this.state); }
+  pause() { if (this.engine?.kind === 'tts') this.engine.stopAtCue = null; this.engine?.pause(); this._tick(false); this.emit('state', this.state); }
   toggle() { this.engine?.playing ? this.pause() : this.play(); }
   seek(t) { this._seeking = true; this.engine?.seek(clamp(t, 0, this.duration)); this.rep = 0; this._tick(false); }
   seekCue(i, play = false) { const c = this.cues[clamp(i, 0, this.cues.length - 1)]; if (!c) return; this.seek(c.start + 0.001); if (play) this.play(); }
@@ -201,14 +204,24 @@ export class Player {
   }
 
   // A-B 循环（count 缺省为无限；tag 用于识别"是哪一句的循环"）
-  setLoop(a, b, count = Infinity, tag = null) { this.loop = b > a ? { a, b, left: count, tag } : null; this.emit('state', this.state); }
-  clearLoop() { this.loop = null; this.emit('state', this.state); }
+  setLoop(a, b, count = Infinity, tag = null, cueIndex = null) { this.loop = b > a ? { a, b, left: count, tag, cueIndex } : null; this.emit('state', this.state); }
+  clearLoop() { this.loop = null; if (this.engine?.kind === 'tts') this.engine.stopAtCue = null; this.emit('state', this.state); }
   /** 播放 [a,b] 并循环（精确时间，不做边界处理） */
-  playRange(a, b, { count = Infinity, rate, tag = null } = {}) {
+  playRange(a, b, { count = Infinity, rate, tag = null, cueIndex = null } = {}) {
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) return;
     if (rate) this.setRate(rate);
-    this.setLoop(a, b, count, tag);
-    this.seek(a);
+    const idx = cueIndex ?? (count === 1 ? cueAt(this.cues, a + 0.001) : null);
+    this.setLoop(a, b, count, tag, idx);
+    if (this.engine?.kind === 'tts') this.engine.stopAtCue = count === 1 ? idx : null;
+    this.seek(a + (b - a > 0.02 ? 0.001 : 0));
     this.play();
+  }
+  /** 精确重播单句并在句末停住（停止后保持显示当前句） */
+  replayCue(i) {
+    const c = this.cues[clamp(i, 0, this.cues.length - 1)];
+    if (!c) return;
+    const end = c.end > c.start ? c.end : Math.min(this.duration || c.start + 1, c.start + 1);
+    this.playRange(c.start, end, { count: 1, cueIndex: clamp(i, 0, this.cues.length - 1) });
   }
   /**
    * 按句子边界播放一段并循环，按引擎处理边界：
@@ -232,12 +245,34 @@ export class Player {
   _tick(loopRaf) {
     const e = this.engine;
     if (!e) return;
-    const t = e.time;
+    let t = e.time;
+    // Check loop end BEFORE updating curCue so single-cue replay never jumps to the next cue on stop.
+    if (this.loop && e.playing && t >= this.loop.b - 0.03) {
+      this.loop.left -= 1;
+      if (this.loop.left > 0) {
+        e.seek(this.loop.a);
+        t = e.time;
+      } else {
+        const finished = this.loop;
+        this.loop = null;
+        if (e.kind === 'tts') e.stopAtCue = null;
+        e.pause();
+        const settle = Math.max(finished.a, finished.b - 0.03);
+        if (t >= finished.b - 0.01) { e.seek(settle); t = settle; }
+        if (finished.cueIndex != null && finished.cueIndex >= 0 && finished.cueIndex < this.cues.length && this.curCue !== finished.cueIndex) {
+          this.curCue = finished.cueIndex;
+          this.emit('cue', this.curCue);
+        }
+        this.emit('time', t);
+        this.emit('state', this.state);
+        return;
+      }
+    }
     this.emit('time', t);
-    const i = cueAt(this.cues, t);
+    const i = this.loop?.cueIndex != null && t >= this.loop.a - 0.05 && t <= this.loop.b + 0.05 ? this.loop.cueIndex : cueAt(this.cues, t);
     const prev = this.curCue;
     if (i !== prev) {
-      if (this.sentenceN > 1 && !this._seeking && prev >= 0 && i === prev + 1 && e.playing) {
+      if (this.sentenceN > 1 && !this.loop && !this._seeking && prev >= 0 && i === prev + 1 && e.playing) {
         // 自然播放跨入下一句：重复上一句 N 遍后再放行
         this.rep++;
         if (this.sentenceN === Infinity || this.rep < this.sentenceN) {
@@ -251,11 +286,6 @@ export class Player {
       this.emit('cue', i);
     }
     this._seeking = false;
-    if (this.loop && e.playing && t >= this.loop.b - 0.03) {
-      this.loop.left -= 1;
-      if (this.loop.left > 0) e.seek(this.loop.a);
-      else { this.loop = null; e.pause(); this.emit('state', this.state); }
-    }
     if (e.playing) { if (loopRaf) this._startRaf(); }
     else if (loopRaf) this.emit('state', this.state); // 自然播放结束
   }

@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { loadEnv } from './server/env.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const APP_VERSION = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8')).version || '0.5.3';
 loadEnv(here);
 
 const { AiError, claudeEnabled, MODEL, FAST_MODEL } = await import('./server/claude.js');
@@ -95,7 +96,7 @@ async function handleApi(req, res, url) {
   if (url.pathname === '/api/config' && req.method === 'GET') {
     const p = availableProviders();
     return send(res, 200, {
-      version: '0.3.0',
+      version: APP_VERSION,
       ollamaProxy: true,
       claude: claudeEnabled(),
       model: MODEL(),

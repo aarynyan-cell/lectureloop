@@ -16,6 +16,7 @@ import { Vocab } from './views/vocab.js';
 import { Practice } from './views/practice.js';
 import { Materials, Collection, Progress } from './views/workspace.js';
 import { usePractice, practice } from './lib/practice.js';
+import { useWatch, watch } from './lib/watch.js';
 import { MiniCassette } from './components/cassette.js';
 import { Watch } from './views/watch.js';
 import { Settings } from './views/settings.js';
@@ -29,6 +30,7 @@ export function App() {
   const ready = useStore((s) => s.ready);
   const settings = useStore((s) => s.settings);
   const speaking = usePractice();
+  const watching = useWatch();
   const route = useStore((s) => s.route);
   const clips = useStore((s) => s.clips);
   const ui = useStore((s) => s.ui);
@@ -61,6 +63,7 @@ export function App() {
     </aside>
     <main class="main">
       <header class="workspace-bar"><span class="mono tiny">SIDE ${mode === 'classroom' ? 'A' : mode === 'watch' ? 'B' : 'C'} <span class="muted"> / LECTURELOOP</span></span><label class="mode-switch">学习模式<select aria-label="学习模式" value=${mode} onChange=${async (ev) => { const next = ev.target.value; await actions.setSetting('workspaceMode', next); if(route.name==='library') navigate('/materials'); else if (!['materials','collection','progress','settings'].includes(route.name)) navigate(MODE_PATH[next]); }}><option value="classroom">上课</option><option value="watch">看剧</option><option value="practice">口语练习</option></select></label></header>
+      ${watching.microphone && route.name !== 'watch' ? html`<div class="recbar" role="status"><span class="grow">● 看剧外部设备正在录制 · ${Math.floor(watching.player?.time || 0)} 秒</span><a class="btn sm" href="#/watch">回到看剧</a><button class="btn sm" onClick=${() => watch.stopCapture().catch(e => toast(e.message, { kind: 'warn' }))}>结束并保存</button></div>` : ''}
       ${['recording','paused','saving','starting'].includes(speaking.phase) && route.name !== 'practice' ? html`<div class="recbar" role="status"><span class="grow">● 口语练习正在${speaking.phase === 'paused' ? '暂停' : '录制'} · ${Math.floor(speaking.elapsed)} 秒</span><a class="btn sm" href="#/practice">回到对话</a><button class="btn sm" disabled=${speaking.phase === 'saving' || speaking.phase === 'starting'} onClick=${() => practice.stop().catch(e => toast(e.message, { kind: 'warn' }))}>结束并保存</button></div>` : ''}
       ${phase !== 'idle' && route.name !== 'live' ? html`<div class="recbar" role="status">
         <${RecTimer} demo=${demo} /><span class="grow">${lines} 句 · ${marks} 个卡点 · 录音在后台继续${flash ? ' · ' + flash : ''}</span>

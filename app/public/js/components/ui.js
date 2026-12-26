@@ -41,7 +41,7 @@ export const Tabs = ({ value, options, onChange }) => html`<div class="tabs" rol
 
 export const Empty = ({ icon = '📭', title, children }) => html`<div class="empty"><div class="big">${icon}</div><div><b>${title}</b></div><div class="small">${children}</div></div>`;
 
-export const TagChip = ({ tag, on, onClick }) => html`<span class=${'chip ' + (on ? 'on' : '')} onClick=${onClick} style=${on ? '' : ''}><span class="dot" style=${'background:' + tag.color}></span>${tag.name}</span>`;
+export const TagChip = ({ tag, on, onClick }) => html`<button type="button" class=${'chip ' + (on ? 'on' : '')} aria-pressed=${!!on} onClick=${onClick}><span class="dot" style=${'background:' + tag.color}></span>${tag.name}</button>`;
 
 /** 全局快捷键（输入框聚焦时不触发）。handler 总是使用最新闭包。 */
 export function useHotkeys(handler) {
@@ -66,9 +66,9 @@ export function Hl({ parts }) {
 
 export function Shortcuts({ onClose }) {
   const rows = [
-    ['Studio', [['Space', '播放 / 暂停'], ['← →', '上一句 / 下一句'], ['R', '重播当前句'], ['L', '循环当前句'], ['[ ]', '降速 / 升速'], ['M', '标为卡点'], ['A / B', '设置循环起点 / 终点（Esc 清除）'], ['H', '盲听（隐藏文字）']]],
+    ['回听（上课 / 看剧）', [['Space', '播放 / 暂停'], ['← →', '上一句 / 下一句'], ['R', '重播当前句（一次）'], ['L', '循环当前句（课堂）'], ['[ ]', '降速 / 升速（课堂）'], ['M', '标为卡点（课堂）'], ['A / B', '设置循环起点 / 终点（Esc 清除）'], ['H', '盲听（隐藏文字）']]],
     ['上课 Live', [['Space / M', '没听懂'], ['H', '按住显示淡出的原文']]],
-    ['卡点训练', [['Space', '再听一遍'], ['S', '降一档速度'], ['Enter', '揭示 / 提交听写'], ['1 2 3', '自评：没懂 / 勉强 / 听懂']]],
+    ['精听训练', [['Space', '再听一遍'], ['S', '降一档速度'], ['Enter', '揭示 / 提交听写'], ['1 2 3', '自评：没懂 / 勉强 / 听懂']]],
     ['全局', [['?', '显示本面板']]],
   ];
   return html`<${Modal} title="快捷键" onClose=${onClose} foot=${html`<button class="btn primary" onClick=${onClose}>知道了</button>`}>

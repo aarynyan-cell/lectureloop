@@ -10,6 +10,16 @@ function isVideoPage(value) {
     return !workspace || /^watch-demo(?:\.html)?\/?$/.test(url.pathname.slice(new URL(workspace).pathname.length));
   } catch { return false; }
 }
+function sameVideoUrl(a, b) {
+  if (a === b) return true;
+  try {
+    const ua = new URL(a), ub = new URL(b);
+    if (ua.origin !== ub.origin || ua.pathname !== ub.pathname) return false;
+    // Ignore hash fragments and playback-timestamp query params (&t=, &start=) on the same video.
+    for (const k of ['t', 'start', 'feature', 'si']) { ua.searchParams.delete(k); ub.searchParams.delete(k); }
+    return ua.searchParams.toString() === ub.searchParams.toString();
+  } catch { return false; }
+}
 let session = null, port = null;
 const recordingAcks=new Set();
 let startupAudio = [], waitingForWorkspace = false;
@@ -63,7 +73,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (popup && m.type === 'STOP') { await stop(); return { ok: true }; }
     if (sender.tab?.id === session?.sourceTab && sender.frameId === 0) {
       if (m.type === 'PLAYER') {
-        if (m.url !== session.url) { send({ type: 'ERROR', error: '视频网页已改变，请用扩展重新连接这一集' }); await stop(); return; }
+        if (!sameVideoUrl(m.url, session.url)) { send({ type: 'ERROR', error: '视频网页已改变，请用扩展重新连接这一集' }); await stop(); return; }
         session.player = m; send(m); await offscreen({ type: 'PLAYER', player: m });
       }
       if (m.type === 'FAVORITE') send({ type: 'FAVORITE', cueId: typeof m.cueId === 'string' ? m.cueId.slice(0, 200) : '' });
@@ -112,6 +122,6 @@ chrome.runtime.onConnectExternal.addListener((p) => {
     if (m.type === 'STOP_CAPTURE') { await offscreen({ ...m, flush: true }); if (!session) return; session.capture = false; await save(); send({ type: 'CAPTURE_STOPPED' }); await chrome.action.setBadgeText({ text: 'ON' }); }
     if (m.type === 'DISCONNECT') await stop();
   });
-  p.onDisconnect.addListener(() => { clearTimeout(timer); if (port === p) { port = null; startupAudio = []; waitingForWorkspace = false; offscreen({ type: 'STOP_CAPTURE' }); if (session) { session.capture = false; save(); } source({ type: 'DETACH' }); } });
+  p.onDisconnect.addListener(() => { clearTimeout(timer); if (port === p) { port = null; startupAudio = []; recordingAcks.clear(); waitingForWorkspace = false; offscreen({ type: 'STOP_CAPTURE' }); if (session) { session.capture = false; save(); } source({ type: 'DETACH' }); chrome.action.setBadgeText({ text: '' }).catch(() => {}); } });
 });
 chrome.tabs.onRemoved.addListener(async (id) => { await ready; if (session && [session.sourceTab, session.appTab].includes(id)) await stop(); });

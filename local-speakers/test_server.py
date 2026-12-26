@@ -30,7 +30,27 @@ class LocalServiceTests(unittest.TestCase):
         except urllib.error.HTTPError as e:return e
     def test_allowed_health_and_untrusted_origin(self):
         with self.request('/health') as r:self.assertTrue(json.load(r)['ready'])
+        with self.request('/health',origin='http://127.0.0.1:8788') as r:self.assertTrue(json.load(r)['ready'])
         with self.request('/health',origin='https://unrelated.example') as r:self.assertEqual(r.status,403)
+    def test_overlapping_speaker_fallback(self):
+        class FakeSeg:
+            def __init__(self, start, end, speaker): self.start, self.end, self.speaker = start, end, speaker
+        class FakeResult:
+            def sort_by_start_time(self): return [FakeSeg(0.0, 2.0, 0), FakeSeg(0.2, 1.8, 1)]
+        class FakeDiarizer:
+            def process(self, _): return FakeResult()
+        class FakeExtractor:
+            def create_stream(self): return {}
+            def is_ready(self, _): return True
+            def compute(self, _): return np.array([1.0, 0.0], dtype=np.float32)
+        FakeExtractor.accept_waveform = staticmethod(lambda **kw: None)
+        class Stream:
+            def accept_waveform(self, **kw): pass
+            def input_finished(self): pass
+        ext = FakeExtractor(); ext.create_stream = lambda: Stream()
+        samples = np.full(32000, 0.2, dtype=np.float32)
+        out = server.infer(samples, FakeDiarizer(), ext)
+        self.assertEqual([p['speaker'] for p in out['speakers']], [0, 1])
     def test_bounded_pcm_validation(self):
         self.assertEqual(len(server.decode(wav())),16000)
         for value in (wav(channels=2),wav(rate=48000),wav(samples=33*16000)):

@@ -46,8 +46,9 @@ export class LiveSession {
     this.mime = pickMime();
     this.rec = new MediaRecorder(this.stream, this.mime ? { mimeType: this.mime, audioBitsPerSecond: 64000 } : undefined);
     this.rec.ondataavailable = (e) => !this.recordingId && e.data?.size && this.chunks.push(e.data);
-    if(this.recordingId){this.archive=new PCMRecorder({stream:this.stream,id:this.recordingId,elapsed:()=>this.elapsed(),onError:e=>{this.pause();this.onError?.(e.message);},onBlock:this.onAudioBlock});await this.archive.start();}
+    if(this.recordingId){this.archive=new PCMRecorder({stream:this.stream,id:this.recordingId,elapsed:()=>this.elapsed(),onError:e=>{this.pause();this.onError?.(e.message,'archive');},onBlock:this.onAudioBlock});}
     this.t0 = performance.now();
+    if(this.archive)await this.archive.start();
     this.rec.start(5000);
     if (this.recognize !== false && asrSupported()) this._startRecognition();
     else this.onStatus?.('no-asr'); // 只录音，课后可导入转录/重转写

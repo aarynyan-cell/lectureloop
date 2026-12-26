@@ -4,7 +4,7 @@ import { db } from '../db.js';
 import { getState, getCues, toast } from '../store.js';
 import { getRecording,removeRecording,importRecordingFile } from './recordings.js';
 import { readAudioDuration } from './importers.js';
-import { cueSpeakers } from './recording-core.js';
+import { cueKey, cueSpeakers } from './recording-core.js';
 import { uid } from './util.js';
 import { byok } from './byok.js';
 import { aiPractice, aiIdentity, aiSelection } from './api.js';
@@ -24,13 +24,22 @@ const patch=(p)=>{emit({session:{...state.session,...p}});return save();};
 const idle=()=>{if(['recording','paused','starting','saving'].includes(state.phase))throw new Error('请先结束并保存当前录制');};
 const dropReport=()=>{ctl?.abort();ctl=null;emit({job:null});};
 async function restoreAudioDuration(s){if(!s?.recordingId)return s;const r=await getRecording(s.recordingId),duration=r?.segments.reduce((end,x)=>Math.max(end,x.end),s.duration||0)||s.duration||0;return duration>s.duration?{...s,duration}:s;}
+const PRACTICE_LANGS = new Set(['en', 'fr', 'zh', 'de', 'es', 'ja', 'ko']);
+const normalizePracticeLang = (lang, cues = []) => {
+  if (PRACTICE_LANGS.has(lang)) return lang;
+  if (lang === 'en-fr') return 'en';
+  const detected = cues.find((c) => PRACTICE_LANGS.has(c?.language))?.language;
+  return detected || 'en';
+};
 export const practice={
- async load(){if(state.loaded)return;const sessions=(await db.all('kv')).filter(r=>r.key.startsWith(PREFIX)).map(r=>r.value).filter(s=>s?.id&&Array.isArray(s.turns)).sort((a,b)=>(b.updatedAt||b.createdAt)-(a.updatedAt||a.createdAt));for(let i=0;i<sessions.length;i++)sessions[i]=await restoreAudioDuration(sessions[i]);const session=sessions[0]||null;const job=session?.job?.state==='running'?{...session.job,state:'paused',message:'上次分析已中断，可以从已完成分段继续'}:session?.job||null;emit({sessions,session,job,elapsed:session?.duration||0,loaded:true});},
+ async load(force = false){if(state.loaded&&!force)return;const sessions=(await db.all('kv')).filter(r=>r.key.startsWith(PREFIX)).map(r=>r.value).filter(s=>s?.id&&Array.isArray(s.turns)).sort((a,b)=>(b.updatedAt||b.createdAt)-(a.updatedAt||a.createdAt));for(let i=0;i<sessions.length;i++)sessions[i]=await restoreAudioDuration(sessions[i]);const session=sessions[0]||null;const job=session?.job?.state==='running'?{...session.job,state:'paused',message:'上次分析已中断，可以从已完成分段继续'}:session?.job||null;emit({sessions,session,job,elapsed:session?.duration||0,loaded:true});},
+ async reload(){dropReport();clearInterval(timer);if(recorder){await recorder.cleanup().catch(()=>{});recorder=null;releaseRecording('practice');}emit({loaded:false,sessions:[],session:null,phase:'idle',elapsed:0,interim:'',error:'',asr:null,job:null});await this.load(true);},
+ async moveSeries(id, seriesId){if(state.session?.id===id){await patch({seriesId});return;}const row=await db.update('kv',PREFIX+id,r=>r?{...r,value:{...r.value,seriesId,updatedAt:Date.now()}}:r);if(row?.value)emit({sessions:[row.value,...state.sessions.filter(x=>x.id!==id)]});},
  async source(kind,id,from=0,to=39){
-   if(kind==='watch'){const e=(await db.get('kv','watch:episode:'+id))?.value;if(!e)throw new Error('视频资料不存在');const cues=e.cues.filter(c=>e.seen?.[c.id]).slice(from,to+1);if(!cues.length)throw new Error('请先播放并保存一些台词，再创建口语练习');return {id:'watch:'+id,kind,title:e.title,language:e.language,cues:cues.map(c=>({text:c.text,start:c.start,end:c.end})),sourceId:id};}
-   const e=getState().lessons.find(l=>l.id===id);if(!e)throw new Error('课时不存在');const cues=(await getCues(id)).slice(from,to+1);return {id:'lesson:'+id,kind:'lesson',title:e.title,language:e.srcLang,cues:cues.map(c=>({text:c.text,start:c.start,end:c.end})),sourceId:id};
+   if(kind==='watch'){const e=(await db.get('kv','watch:episode:'+id))?.value;if(!e)throw new Error('视频资料不存在');const cues=e.cues.filter(c=>e.seen?.[c.id]).slice(from,to+1);if(!cues.length)throw new Error('请先播放并保存一些台词，再创建口语练习');return {id:'watch:'+id,kind,title:e.title,language:normalizePracticeLang(e.language,cues),cues:cues.map(c=>({text:c.text,start:c.start,end:c.end})),sourceId:id};}
+   const e=getState().lessons.find(l=>l.id===id);if(!e)throw new Error('课时不存在');const cues=(await getCues(id)).slice(from,to+1);return {id:'lesson:'+id,kind:'lesson',title:e.title,language:normalizePracticeLang(e.srcLang,cues),cues:cues.map(c=>({text:c.text,start:c.start,end:c.end})),sourceId:id};
  },
- async create(input={}){idle();dropReport();recorder?.asr?.close();const s={id:uid('p_'),recordingId:uid('r_'),title:input.title||'口语练习',material:input.material||null,targets:input.targets||[],goal:input.goal||'',language:input.language||input.material?.language||'en',level:input.level||'B1',minutes:input.minutes||15,turns:[],audioKeys:[],duration:0,createdAt:Date.now(),report:null};emit({session:s,phase:'idle',elapsed:0,error:'',asr:null,job:null});await save();return s;},
+ async create(input={}){idle();dropReport();recorder?.asr?.close();const s={id:uid('p_'),recordingId:uid('r_'),title:input.title||'口语练习',material:input.material||null,targets:input.targets||[],goal:input.goal||'',language:normalizePracticeLang(input.language||input.material?.language||'en',input.material?.cues),level:input.level||'B1',minutes:input.minutes||15,turns:[],audioKeys:[],duration:0,createdAt:Date.now(),report:null};emit({session:s,phase:'idle',elapsed:0,error:'',asr:null,job:null});await save();return s;},
  async select(s){idle();dropReport();recorder?.asr?.close();await writes.catch(()=>{});s=await restoreAudioDuration(s);emit({session:s,phase:'idle',elapsed:s.duration||0,error:'',asr:null,job:s.job||null});},
  async update(p){if('turns'in p||'targets'in p||'goal'in p||'language'in p){dropReport();p={...p,report:null,job:null};}await patch(p);},
  async saveWord(word,cue,gloss){await patch({favorites:upsertWord(state.session?.favorites,wordFavorite(word,cue,gloss))});},
@@ -51,12 +60,14 @@ export const practice={
  pause(){recorder?.pause();},resume(){recorder?.resume();},retry(){recorder?.retry();},
  async stop(){if(!recorder||state.phase==='saving')return;emit({phase:'saving'});clearInterval(timer);try{const result=await recorder.stop();await patch({duration:result.duration,mime:result.mime});emit({phase:'idle',elapsed:result.duration,interim:'',...(result.pending?{error:'录音已保存；部分对方转写仍在等待或已暂停，可重试。'}:{})});toast('练习录音与对话已保存');}catch(e){emit({phase:'idle',error:'录制已结束，请检查已保存的片段：'+e.message});throw e;}finally{await recorder.cleanup();await wake?.release().catch(()=>{});wake=null;releaseRecording('practice');}},
  async audio(s=state.session){const rows=await Promise.all((s.audioKeys||[]).map(k=>db.get('audio',k)));if(rows.some(r=>!r?.blob))throw new Error('部分录音片段缺失，请从完整备份恢复');return new Blob(rows.map(r=>r.blob),{type:s.mime||rows[0]?.mime||'audio/webm'});},
- async applySpeakerRoles(){const s=state.session;if(!s?.recordingId)return;const r=await getRecording(s.recordingId);if(!r)return;let changed=false;const turns=s.turns.map(t=>{if(t.roleLocked)return t;const ids=cueSpeakers(r,t),role=ids.length===1?r.roles?.[ids[0]]:null;if(role&&role!==t.role){changed=true;return {...t,role};}return t;});if(changed)await this.update({turns});},
- async report(){idle();await this.applySpeakerRoles();const s=state.session;if(!s||!practiceMetrics(s).selfTurns)throw new Error('请先标记至少一句“我”的发言，报告不会把对方或未标记的内容算成你的表现');ctl?.abort();const ac=new AbortController();ctl=ac;const selection=aiSelection();
+ async applySpeakerRoles(){const s=state.session;if(!s?.recordingId)return;const r=await getRecording(s.recordingId);if(!r)return;let changed=false;const turns=s.turns.map(t=>{if(t.roleLocked)return t;const manual=r.overrides?.[cueKey(t)];const ids=cueSpeakers(r,t),role=manual===''?'unknown':ids.length===1?r.roles?.[ids[0]]:null;if(role&&role!==t.role){changed=true;return {...t,role};}return t;});if(changed)await this.update({turns});},
+ async report({ force = false } = {}){idle();await this.applySpeakerRoles();const s=state.session;if(!s||!practiceMetrics(s).selfTurns)throw new Error('请先标记至少一句“我”的发言，报告不会把对方或未标记的内容算成你的表现');ctl?.abort();const ac=new AbortController();ctl=ac;const selection=aiSelection();
+   const generation=(s.reportGeneration||0)+(force?1:0);
+   if(force)await patch({reportGeneration:generation});
    const cues=s.turns.flatMap((t,i)=>Array.from(t.text.matchAll(/[\s\S]{1,1400}/gu),m=>({i,t:`${t.role.toUpperCase()}|${m[0]}`})));
    emit({error:'',job:{state:'running',done:0,total:1}});
-   try{const r=await runLongTask('practice',{cues,language:s.language,goal:s.goal,targets:s.targets},{jobId:'practice-'+s.id,identity:aiIdentity(selection)+'|practice-v2',signal:ac.signal,maxChars:3500,runChunk:(p,o)=>aiPractice(p,{...o,selection}),cache:{get:async k=>(await db.get('kv',k))?.value,put:(key,value)=>db.put('kv',{key,value})},onProgress:async job=>{if(state.session?.id===s.id&&ctl===ac){emit({job});await patch({job});}}});
-     if(ac.signal.aborted||state.session?.id!==s.id)return;await patch({report:{...r.report,model:r.model,createdAt:Date.now(),metrics:practiceMetrics(s)},job:{...state.job,state:'done'}});return r.report;
+   try{const r=await runLongTask('practice',{cues,language:s.language,goal:s.goal,targets:s.targets},{jobId:'practice-'+s.id,generation,identity:aiIdentity(selection)+'|practice-v2',signal:ac.signal,maxChars:3500,runChunk:(p,o)=>p.cues.some(c=>c.t.startsWith('SELF|'))?aiPractice(p,{...o,selection}):Promise.resolve({model:'skipped',report:{summary:'',feedback:[],nextSteps:[]}}),cache:{get:async k=>(await db.get('kv',k))?.value,put:(key,value)=>db.put('kv',{key,value})},onProgress:async job=>{if(state.session?.id===s.id&&ctl===ac){emit({job});await patch({job});}}});
+     if(ac.signal.aborted||state.session?.id!==s.id)return;await patch({reportGeneration:generation,report:{...r.report,model:r.model,createdAt:Date.now(),metrics:practiceMetrics(s)},job:{...state.job,state:'done'}});return r.report;
    }catch(e){if(state.session?.id===s.id&&ctl===ac)emit({error:e.message});throw e;}finally{if(ctl===ac)ctl=null;}
  },
  pauseReport(){ctl?.abort();},

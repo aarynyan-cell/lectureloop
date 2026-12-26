@@ -1,4 +1,4 @@
-import { removeRecording } from './lib/recordings.js';
+import { removeRecording, resetRecordingCaches } from './lib/recordings.js';
 // 应用状态 + 动作。所有写入走这里：先写 IndexedDB，成功后更新内存并通知订阅者。
 import { useState, useEffect, useRef } from './h.js';
 import { db, openDb, exportAll, importAll, clearAll } from './db.js';
@@ -146,9 +146,14 @@ export async function loadSeed() {
 /** 数据被整体替换（导入备份）后，从 IndexedDB 重新读入内存状态 */
 async function reloadAll() {
   tcache.clear();
+  resetRecordingCaches();
   const [courses, lessons, clips, tags, kv] = await Promise.all(['courses', 'lessons', 'clips', 'tags', 'kv'].map((s) => db.all(s)));
-  const saved = kv.find((x) => x.key === 'settings')?.value;
+  const saved = kv.find((k) => k.key === 'settings')?.value;
   setState({ courses, lessons, clips, tags, ...(saved ? { settings: { ...getState().settings, ...saved } } : {}) });
+  await Promise.all([
+    import('./lib/watch.js').then((m) => m.watch.reload()).catch(() => {}),
+    import('./lib/practice.js').then((m) => m.practice.reload()).catch(() => {}),
+  ]);
 }
 
 export const actions = {
@@ -260,6 +265,7 @@ export const actions = {
       else estimateTimeline(cues, { duration });
       await saveCues(lessonId, cues);
     }
+    if (lesson.recordingId) await removeRecording(lesson.recordingId).catch(() => {});
     await putLesson({ ...lesson, recordingId:null, hasAudio: true, audioMime: file.type, duration: duration || lesson.duration });
     requestPersist();
   },
@@ -460,10 +466,15 @@ export const actions = {
   async resetAll() {
     await clearAll();
     tcache.clear();
+    resetRecordingCaches();
     setState({ courses: [], lessons: [], clips: [], tags: [], settings: { ...DEFAULTS, seeded: true } });
     await db.put('kv', { key: 'settings', value: { ...DEFAULTS, seeded: true } });
     for (const t of DEFAULT_TAGS) await db.put('tags', t);
     setState({ tags: DEFAULT_TAGS });
+    await Promise.all([
+      import('./lib/watch.js').then((m) => m.watch.reload()).catch(() => {}),
+      import('./lib/practice.js').then((m) => m.practice.reload()).catch(() => {}),
+    ]);
   },
   async removeSamples() {
     for (const l of state.lessons.filter((x) => x.sample)) await actions.deleteLesson(l.id, { silent: true });
@@ -540,11 +551,18 @@ async function runAnalysis(kind, lessonId, { force = false } = {}) {
       const parts = n.parts?.length && !current.partsEdited ? n.parts.map((part, k) => ({ id: `p${k + 1}`, title: part.title || `Part ${k + 1}`, startCue: part.startCue, endCue: (n.parts[k + 1]?.startCue ?? cues.length) - 1, summary: part.summary })) : current.parts;
       await putLesson({ ...current, parts, notes: { ...n, source, model: result.model, generatedAt: Date.now(), userNotes: current.notes?.userNotes || '' } });
     } else {
-      const previous = new Map((current.language?.vocab || []).map((v) => [v.term.toLowerCase(), v.status]));
+      const prevVocab = current.language?.vocab || [];
+      const previous = new Map(prevVocab.map((v) => [v.term.toLowerCase(), v]));
       const l = result.language;
+      const mergedVocab = l.vocab.map((v) => {
+        const old = previous.get(v.term.toLowerCase());
+        return { ...v, status: old?.status || v.status || 'new', ...(old?.manual ? { manual: true } : {}), ...(old?.context && !v.context ? { context: old.context } : {}) };
+      });
+      const haveTerms = new Set(mergedVocab.map((v) => v.term.toLowerCase()));
+      for (const old of prevVocab) if (old.manual && !haveTerms.has(old.term.toLowerCase())) mergedVocab.push(old);
       const corrections = [...(current.corrections || [])], seen = new Set(corrections.map((c) => c.wrong.toLowerCase()));
       for (const c of [...scanCorrections(cues, rulesFor(course), corrections), ...l.corrections]) { if (!seen.has(c.wrong.toLowerCase())) { seen.add(c.wrong.toLowerCase()); corrections.push({ ...c, src: source }); } }
-      await putLesson({ ...current, corrections, language: { ...l, vocab: l.vocab.map((v) => ({ ...v, status: previous.get(v.term.toLowerCase()) || v.status || 'new' })), source, model: result.model, generatedAt: Date.now() } });
+      await putLesson({ ...current, corrections, language: { ...l, vocab: mergedVocab, source, model: result.model, generatedAt: Date.now() } });
     }
   };
   try {

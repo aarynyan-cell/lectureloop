@@ -32,14 +32,15 @@ const cache = new Map();
  * @param opts     { context: string[]（最近几句字幕）, course, settings }
  * @returns {Promise<{ gloss: string, src: 'glossary'|'domain'|'ai'|'none', err?: string }>}
  */
-export async function lookupGloss(text, { context = [], course = null, settings = {}, source = 'en', signal, wordCard = false } = {}) {
-  const off = source === 'en' && isTerm(text) ? offlineGloss(text, course) : null;
+export async function lookupGloss(text, { context = [], course = null, settings = {}, source = 'en', signal, wordCard = false, bypassCache = false } = {}) {
+  const useDomain = !wordCard || !!course;
+  const off = useDomain && source === 'en' && isTerm(text) ? offlineGloss(text, course) : null;
   if (off) return off;
-  const key = JSON.stringify([course?.id || '', source, norm(text), context.slice(-4), wordCard, course?.glossary, settings.accent]);
-  if (cache.has(key)) return cache.get(key);
-  if (!translateAvailable()) return { gloss: '', src: 'none', err: '没有翻译服务（在“设置”里填入 API 密钥）' };
+  const key = JSON.stringify([course?.id || '', source, norm(text), context.slice(-4), wordCard, course?.glossary, course ? settings.accent : '']);
+  if (!bypassCache && cache.has(key)) return cache.get(key);
+  if (!translateAvailable()) return { gloss: '', src: 'none', err: '没有翻译服务（请在“设置 → AI 与模型”配置模型或 API 密钥）' };
   try {
-    const h = courseHints(course, settings, { maxFixes: 20 });
+    const h = course ? courseHints(course, settings, { maxFixes: 20 }) : { glossary: [], accent: 'none', fixes: [], background: '' };
     const r = await translate({ source, targets: ['zh'], items: [{ i: 0, t: text }], context, glossary: h.glossary.slice(0, 80), accent: h.accent, fixes: h.fixes, background: h.background.slice(0, 600), mode: wordCard || isTerm(text) ? 'gloss' : 'translate' }, { signal });
     const gloss = r.results?.zh?.[0]?.t || '';
     if (!validChineseGloss(gloss)) return {gloss:'',src:'none',err:'模型未返回有效中文释义，请重试或手动填写'};

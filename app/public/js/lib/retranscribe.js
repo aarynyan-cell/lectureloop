@@ -10,7 +10,12 @@ import { Chunker, encodeWav } from './pcm.js';
 import { transcribeAudio, buildPrompt, filterHallucinations, alignWords, joinWords, sameWords, MAX_UPLOAD, WhisperError } from './whisper.js';
 import { applyLiveFixes } from './glossary.js';
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms, signal) => new Promise((r) => {
+  if (signal?.aborted) return r();
+  const done = () => { clearTimeout(t); r(); };
+  const t = setTimeout(() => { signal?.removeEventListener('abort', done); r(); }, ms);
+  signal?.addEventListener('abort', done, { once: true });
+});
 export const MAX_MINUTES = 70;
 
 /** 把录音解码成 16 kHz 单声道 Float32（浏览器环境） */
@@ -31,7 +36,7 @@ async function retrying(fn, { tries = 3, backoff = 1, signal } = {}) {
   for (let k = 1; ; k++) {
     try { return await fn(); } catch (e) {
       if (!(e instanceof WhisperError) || e.fatal || e.code === 'abort' || k >= tries) throw e;
-      await sleep(backoff * (e.code === 'rate' ? Math.max(e.retryAfter || 0, 2 ** k) : 1.5 * k) * 1000);
+      await sleep(backoff * (e.code === 'rate' ? Math.min(60, Math.max(e.retryAfter || 0, 2 ** k)) : 1.5 * k) * 1000, signal);
       if (signal?.aborted) throw new WhisperError('abort', '已取消');
     }
   }

@@ -233,7 +233,16 @@ export const live = {
     const s = new LiveSession({
       recordingId, lang, source: o.source, demoCues: o.source === 'demo' ? demoCues() : null, demoSpeed: o.demoSpeed || 2.2,
       onInterim: (t) => set({ interim: t }), onFinal, onStatus: (st) => set({ status: st }),
-      onError: (code) => { set({ status: 'error' }); toast(`语音识别出错（${code}）。可改用“演示课堂”或导入转录。`, { kind: 'warn', ms: 9000 }); },
+      onError: (code, kind) => {
+        if (kind === 'archive') {
+          whisper?.pause();
+          set({ phase: 'paused', status: 'paused' });
+          toast(`录音保存已暂停：${code}`, { kind: 'warn', ms: 10000 });
+          return;
+        }
+        set({ status: 'error' });
+        toast(`语音识别出错（${code}）。可改用“演示课堂”或导入转录。`, { kind: 'warn', ms: 9000 });
+      },
     });
     try {
       await s.start();
@@ -258,6 +267,7 @@ export const live = {
       } catch (e) { whisper = null; toast(`Whisper 校对没能启动（${e.message}），字幕继续使用浏览器识别`, { kind: 'warn', ms: 8000 }); }
     }
     set({ phase: 'running' });
+    saveDraft();
     attach();
     return true;
   },

@@ -9,7 +9,12 @@
 import { Chunker, downsample, encodeWav } from './pcm.js';
 import { transcribeAudio, buildPrompt, filterHallucinations, alignWords, joinWords } from './whisper.js';
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms, signal) => new Promise((r) => {
+  if (signal?.aborted) return r();
+  const done = () => { clearTimeout(t); r(); };
+  const t = setTimeout(() => { signal?.removeEventListener('abort', done); r(); }, ms);
+  signal?.addEventListener('abort', done, { once: true });
+});
 
 export class WhisperLive {
   /**
@@ -96,7 +101,7 @@ export class WhisperLive {
         if (job.tries > max) { this.stats.failed++; this.streak++; this.err = e.message; if (this.streak >= 5) this._die(e); this._emit(); return this._commit(job, []); }
         this.err = e.code === 'rate' ? '请求太快，Groq 限流中，稍后自动重试' : e.message;
         this._emit();
-        await sleep(this.backoff * (e.code === 'rate' ? Math.max(e.retryAfter || 0, 2 ** job.tries) * 1000 : [0, 1500, 4000][job.tries] || 4000));
+        await sleep(this.backoff * (e.code === 'rate' ? Math.min(60, Math.max(e.retryAfter || 0, 2 ** job.tries)) * 1000 : [0, 1500, 4000][job.tries] || 4000), this.ac.signal);
       }
     }
   }

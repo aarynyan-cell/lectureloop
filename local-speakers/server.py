@@ -14,7 +14,7 @@ import sherpa_onnx
 
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = ROOT / '.speaker-models'
-ORIGINS = {'https://lt.multape.workers.dev', 'http://127.0.0.1:8787', 'http://localhost:8787'}
+ORIGINS = {'https://lt.multape.workers.dev'} | {f'http://{host}:{port}' for host in ('127.0.0.1', 'localhost') for port in range(8787, 8798)}
 LOCK = threading.Lock()
 IMPORT_LOCK = threading.Lock()
 MAX_BYTES = 1100000
@@ -50,7 +50,11 @@ def infer(samples, diarizer, extractor):
             if s['speaker'] != label: continue
             if any(o['speaker']!=label and min(o['end'],s['end'])>max(o['start'],s['start']) for o in segments): continue
             clips.append(samples[int(s['start']*16000):int(s['end']*16000)])
-        if not clips: continue
+        if not clips:
+            raw = [s for s in segments if s['speaker'] == label]
+            if not raw: continue
+            best = max(raw, key=lambda s: s['end'] - s['start'])
+            clips = [samples[int(best['start']*16000):int(best['end']*16000)]]
         pcm=np.concatenate(clips)[:240000]
         stream=extractor.create_stream();stream.accept_waveform(sample_rate=16000,waveform=pcm);stream.input_finished()
         if extractor.is_ready(stream): profiles.append({'speaker':label,'embedding':np.asarray(extractor.compute(stream)).tolist()})

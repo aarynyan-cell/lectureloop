@@ -34,11 +34,11 @@
     if (!video?.isConnected) video = findVideo();
     if (!video) { msg({ type: 'PLAYER', url: location.href, missing: true, time: 0, paused: true }); return; }
     const time = video.currentTime, native = [];
-    if (video.seeking || time < lastTime - .5 || Math.abs(time - lastTime) > 3 * (video.playbackRate || 1)) liveSince = time;
+    if (video.seeking || time < lastTime - .5 || Math.abs(time - lastTime) > 3 * (video.playbackRate || 1)) { liveSince = time; if (video.seeking) replayEnd = null; }
     const active = displayed(), delayed = !!active.length && !current().length;
     for (const track of video.textTracks || []) for (const c of track.activeCues || []) native.push({ start: c.startTime, end: c.endTime, text: c.text });
     if (replayEnd != null && time >= replayEnd) { video.pause(); replayEnd = null; }
-    if (autoPause && !video.paused && time > lastTime && time - lastTime < 1.5 && cues.some((c) => c.end > lastTime && c.end <= time)) video.pause();
+    else if (replayEnd == null && autoPause && !video.paused && time > lastTime && time - lastTime < 1.5 && cues.some((c) => c.end > lastTime && c.end <= time)) video.pause();
     lastTime = time;
     if (!msg({ type: 'PLAYER', url: location.href, time, duration: Number.isFinite(video.duration) ? video.duration : 0, paused: video.paused, seeking: video.seeking, rate: video.playbackRate, native: native.slice(0, 4) })) return;
     makeOverlay();
@@ -58,7 +58,7 @@
     if (m.type === 'CAPTIONS') { cues = m.cues.filter((c) => Number.isFinite(c.start) && Number.isFinite(c.end) && c.end > c.start).map((c) => ({ ...c, speaker:String(c.speaker||'').slice(0,200), text: String(c.text || '').slice(0, 4000), translation: String(c.translation || '').slice(0, 4000) })); autoPause = !!m.autoPause; blind = !!m.blind; live = !!m.live;
       // Reconnecting can briefly deliver the workspace's old saved position.
       // A seek floor in the video's future must not suppress all new live ASR.
-      liveSince = Math.min(video?.currentTime || 0, Math.max(liveSince, Number(m.since) || 0));
+      if (video && Number.isFinite(video.currentTime)) liveSince = Math.min(video.currentTime, Math.max(liveSince, Number(m.since) || 0));
     }
     if (m.type === 'COMMAND' && video && attached) {
       if (m.command === 'play') { replayEnd = null; video.play().catch(() => msg({type:'PLAYER_ERROR',error:'浏览器阻止了自动播放，请先在原视频页面点一次播放，再重播这句。'})); }

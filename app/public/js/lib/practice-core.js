@@ -1,18 +1,19 @@
 // Speaking practice: materials leave only through an explicit copy/download, reports cite the learner's own words.
 const clean = (x, max = 5000) => String(x || '').trim().slice(0, max);
-const ROLES = { self: 'self', user: 'self', you: 'self', me: 'self', 我: 'self', 用户: 'self', 你说: 'self', assistant: 'partner', ai: 'partner', chatgpt: 'partner', gemini: 'partner', partner: 'partner', 对方: 'partner', unknown: 'unknown' };
+const ROLES = { self: 'self', user: 'self', human: 'self', you: 'self', me: 'self', 我: 'self', 用户: 'self', 你说: 'self', assistant: 'partner', ai: 'partner', model: 'partner', claude: 'partner', chatgpt: 'partner', gpt: 'partner', gemini: 'partner', deepseek: 'partner', qwen: 'partner', kimi: 'partner', doubao: 'partner', 豆包: 'partner', partner: 'partner', 对方: 'partner', unknown: 'unknown' };
 export const roleOf = (r) => ROLES[String(r || '').trim().toLowerCase()] || 'unknown';
+const parseNum = (v) => (v == null || v === '' ? NaN : Number(v));
 export function parseConversation(text, defaultRole = 'unknown') {
   if (text.length > 2 * 1024 * 1024) throw new Error('对话超过 2 MB，请分次导入');
   let items;
   if (/^\s*[\[{]/.test(text)) {
-    try { const j = JSON.parse(text); const arr = Array.isArray(j) ? j : j.turns || j.messages; if (Array.isArray(arr)) items = arr.map((x) => ({ role: roleOf(x.role || x.speaker), text: String(x.text ?? x.content ?? ''), start: +x.start, end: +x.end })); } catch { /* Plain text can also start with a timestamp. */ }
+    try { const j = JSON.parse(text); const arr = Array.isArray(j) ? j : j.turns || j.messages; if (Array.isArray(arr)) items = arr.map((x) => ({ role: roleOf(x.role || x.speaker), text: String(x.text ?? x.content ?? ''), start: parseNum(x.start), end: parseNum(x.end) })); } catch { /* Plain text can also start with a timestamp. */ }
   }
   if (!items) {
     items = [];
     for (const raw of text.replace(/\r/g, '').split('\n')) {
       const line = raw.trim(); if (!line) continue;
-      const m = line.match(/^(?:\[?(\d{1,2}:\d{2}(?::\d{2})?)\]?\s*)?(?:\*\*)?(self|user|you|me|我|用户|你说|assistant|ai|chatgpt|gemini|partner|对方|unknown)(?:\*\*)?\s*(?:said)?\s*[:：]\s*(.*)$/i);
+      const m = line.match(/^(?:\[?(\d{1,2}:\d{2}(?::\d{2})?)\]?\s*)?(?:\*\*)?(self|user|human|you|me|我|用户|你说|assistant|ai|model|claude|chatgpt|gpt|gemini|deepseek|qwen|kimi|doubao|豆包|partner|对方|unknown)(?:\*\*)?\s*(?:said)?\s*[:：]\s*(.*)$/i);
       if (m) { const start = m[1] ? m[1].split(':').reduce((n, v) => n * 60 + +v, 0) : null; items.push({ role: roleOf(m[2]), text: m[3], ...(start != null ? { start } : {}) }); }
       else if (items.length) items.at(-1).text += '\n' + line;
       else items.push({ role: defaultRole, text: line });
@@ -20,18 +21,25 @@ export function parseConversation(text, defaultRole = 'unknown') {
   }
   items = items.flatMap(x => Array.from(String(x.text || '').matchAll(/[\s\S]{1,4000}/gu), (m, index) => ({...x, text:m[0], ...(index ? {start:undefined,end:undefined}: {})})));
   const turns = items.filter((x) => x.text?.trim()).map((x, i) => ({ id: 't' + i, role: defaultRole === 'self' ? 'self' : roleOf(x.role), text: clean(x.text), ...(Number.isFinite(x.start) && x.start >= 0 ? { start: x.start, ...(Number.isFinite(x.end) && x.end > x.start ? { end: x.end } : {}) } : {}) }));
+  for (let i = 0; i < turns.length; i++) {
+    if (Number.isFinite(turns[i].start) && !Number.isFinite(turns[i].end)) {
+      const next = turns[i + 1]?.start;
+      turns[i].end = Number.isFinite(next) && next > turns[i].start ? next : turns[i].start + 5;
+    }
+  }
   if (!turns.length) throw new Error('没有读到对话文字');
   if (turns.length > 6000) throw new Error('对话超过 6,000 轮，请分段导入');
   return turns;
 }
 export const normalized = (s) => String(s || '').toLocaleLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
-const words = (s) => s.match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu) || [];
+const words = (s) => s.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu) || [];
+const WORD_CHAR = /[\p{L}\p{N}]/u;
 export function practiceMetrics(session) {
   const turns = session.turns || [], mine = turns.filter((t) => t.role === 'self');
   const targets = (session.targets || []).map((text) => {
     const n = normalized(text), ids = n ? mine.filter((t) => {
       const value = normalized(t.text); let at = value.indexOf(n);
-      while (at >= 0) { const before = value[at - 1] || '', after = value[at + n.length] || ''; if (!/[a-z\d]/i.test(before) && !/[a-z\d]/i.test(after)) return true; at = value.indexOf(n, at + 1); } return false;
+      while (at >= 0) { const before = value[at - 1] || '', after = value[at + n.length] || ''; if (!WORD_CHAR.test(before) && !WORD_CHAR.test(after)) return true; at = value.indexOf(n, at + 1); } return false;
     }).map((t) => t.id) : [];
     return { text, count: ids.length, turns: ids };
   });

@@ -39,7 +39,7 @@ export class RequestQueue {
           return fn();
         }
       };
-      return this.locks ? this.locks.request('lectureloop.api.' + bucket, { signal }, take) : take();
+      return this.locks ? this.locks.request('lectureloop.api.' + bucket, { signal }, take).catch((e) => { if (signal?.aborted || e?.name === 'AbortError') throw new ApiError('abort', '已暂停，进度已保存'); throw e; }) : take();
     };
     const next = previous.catch(() => {}).then(run);
     const tail = next.catch(() => {}); this.tails.set(bucket, tail);

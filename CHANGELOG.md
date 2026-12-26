@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.5.4 (Web) / 0.5.1 (Extension) — 2026-12-26
+
+- **Recording & playback integrity**:
+  - Align live microphone PCM archive timestamps with `LiveSession.elapsed()` after mic permission resolves; reset `PCMRecorder` failure flag and worklet buffers cleanly on pause/resume.
+  - Reuse loaded 12-second WAV segments in `SegmentedEngine` for same-block seeks, wait for metadata on segment switches, and preserve full subtitle duration on partial recordings.
+  - Ensure `Player.replayCue()` settles inside the replayed cue on adjacent-cue boundaries (including at 2× speed, with sentence-repeat active, or on short final cues), and fix Classroom `R` hotkey to replay once instead of looping infinitely.
+  - Pass `recordingId` in Drill (`精听训练`) so live-recorded lessons play real segmented audio instead of falling back to TTS/clock.
+  - Recover audio-only live classroom drafts and clean up orphaned recording segments on draft discard or `attachAudio`.
+- **Watch mode, word cards & translation**:
+  - Keep unseen `00:00` SRT/VTT cues hidden before playback; decode `&#39;`/`&quot;` HTML entities; skip WebVTT `NOTE` blocks containing timestamps; prevent 1 ms boundary overlap from bleeding adjacent bilingual translations.
+  - Stop Watch/Practice word cards from short-circuiting everyday English words (`leaf`, `split`, `feature`, `margin`, `loss`, etc.) with Machine Learning classroom dictionary definitions or French-accent classroom fixes; add retry button in `WordSheet` and avoid re-opening word cards on `Space` after mouse-closing.
+  - Add offline local `autoPause` (句末暂停) and review hotkeys (`Space`, `←/→`, `R`, `H`) in Watch mode; keep `trQueue` usable after `disconnect()` and prevent untranslatable cues from deadlocking subsequent translations.
+  - Strengthen translation prompts to explicitly preserve negations, subject pronouns, tense, French gender/number agreement, and `en-fr` accent hints; use `FAST_MODEL` for server Watch translation.
+  - Sync Tape Library `moveMaterial` through `watch.moveSeries`/`practice.moveSeries` so moving a material to a tape never triggers false cross-tab save conflicts.
+- **Speakers, practice & backup**:
+  - Deduplicate `useRecording()` IndexedDB reads (fixing per-row $O(N^2)$ re-render storms in long transcripts); exclude aliased speakers and use highest-cosine pairing in `matchSpeakers`; retry transient HTTP 429 in background diarization; fall back to longest segment in `local-speakers/server.py` when speakers overlap and accept local fallback ports `8787–8797`.
+  - Fix Practice "重新分析" (`reportGeneration` increment), skip partner-only report chunks, normalize Watch `auto`/`en-fr` languages into Practice, infer `end` for imported timestamped turns, recognize Claude/DeepSeek/Qwen/Kimi/Doubao/Human chat roles, fix CJK word counts and French accented word boundaries, and scroll to cited turns.
+  - Reload Watch/Practice state and reset recording caches after backup restore or `resetAll()`; preserve manually favorited classroom words when running language extraction; exclude orphaned audio blobs from ZIP backups.
+- **Responsive UI & ergonomics**:
+  - Fix conflicting `max-width: 900px` / `850px` breakpoints that collapsed `<main>` to 72 px on tablet viewports (`561–900 px`), offset sticky mobile `NOW PLAYING` dock below the sticky top nav, fix Live font-size slider (`!important` override) and desktop Live viewport height, and fix dark-mode `.hero .big-cta` contrast.
+  - Add material and tape-series deletion plus Classroom course settings link (`#/course/:id`) in Tape Library; sync Settings `?section=` query and stop background polling on inactive tabs; show saved sentence context in Classroom Phrasebook and count word favorites in Watch Progress.
+- **Extension 0.5.1**:
+  - Pause capture and resync timestamps during video buffering stalls in `offscreen.js`; clear `replayEnd` on manual seek and prevent `autoPause` from interrupting active replay in `content.js`; clear badge/acks on workspace disconnect and tolerate timestamp/hash URL changes on the same video in `background.js`; include `audio-worklet.js` in extension packaging.
+
 ## 0.4.5 — 2026-12-26
 
 - Replace deprecated ScriptProcessorNode tab capture with AudioWorklet PCM processing. Preserve the final buffered speech on stop and reset sample epochs after seeking or speed changes.

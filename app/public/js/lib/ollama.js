@@ -13,7 +13,7 @@ export function localBase(base = OLLAMA_BASE) {
   return u.origin;
 }
 export const localModels = (data) => (data?.models || []).filter((m) => !m.remote_host && !m.remote_model && !/cloud/i.test(m.name || m.model || '')).map((m) => m.name || m.model).filter(Boolean);
-const endpoint = (base, path) => useProxy && localBase(base) === OLLAMA_BASE ? `api/ollama/${path}` : `${localBase(base)}/api/${path}`;
+const endpoint = (base, path) => useProxy && ['http://127.0.0.1:11434', 'http://localhost:11434'].includes(localBase(base)) ? `api/ollama/${path}` : `${localBase(base)}/api/${path}`;
 async function call(base, path, body, { signal, fetchFn = fetch, timeoutMs = 300000 } = {}) {
   try {
     const r = await fetchApi(endpoint(base, path), { method: body ? 'POST' : 'GET', headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined, signal }, { fetchFn, timeoutMs, maxRetries: 0 });

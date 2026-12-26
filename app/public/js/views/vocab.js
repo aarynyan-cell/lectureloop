@@ -43,6 +43,7 @@ export function Vocab() {
         <a class="play" href=${'#' + lessonUrl(v.lesson.id, { cue: v.cue })} aria-label="回听">▶</a>
         <select class="right" value=${v.status} onChange=${(e) => actions.setVocabStatus(v.lesson.id, v.term, e.target.value)}>${Object.entries(ST).map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select></div>
       <div>${v.fromNote ? (v.def.zh || html`<span class="muted small">（没有释义）</span>`) : v.def?.[lang] || v.def?.en || html`<span class="muted small">（离线版无释义，在课时的“语言”页用 AI 生成）</span>`}${v.fromNote ? html` <span class="badge">📝 课堂笔记</span>` : ''}</div>
+      ${v.context ? html`<div class="small muted" style="margin-top:4px">“${v.context}”</div>` : ''}
       ${v.heardAs?.length ? html`<div class="heard">常被听成：${v.heardAs.join(' / ')}</div>` : ''}
       <div class="tiny muted">${getCourse(v.lesson.courseId)?.name} › ${v.lesson.title}</div>
     </div>`) : html`<${Empty} icon="🔤" title="还没有词汇">打开一个课时，在“语言”页点“提取词汇”。<//>`}

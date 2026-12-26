@@ -49,6 +49,7 @@ async function anthropicClient(key, base) {
 }
 function wrapAnthropic(e) {
   if (e instanceof ApiError) return e;
+  if (e?.name === 'AbortError' || e?.name === 'APIUserAbortError') return new ApiError('abort', '已取消请求');
   if (Anthropic) {
     if (e instanceof Anthropic.AuthenticationError) return new ApiError('auth', 'Claude 密钥无效或无权限', 401);
     if (e instanceof Anthropic.PermissionDeniedError) return new ApiError('auth', '这个密钥没有调用该模型的权限', 403);
@@ -59,17 +60,26 @@ function wrapAnthropic(e) {
   }
   return new ApiError('upstream', String(e?.message || e));
 }
-async function askAnthropic({ key, model, base }, { system, user, schema, effort, maxTokens }, { signal } = {}) {
+async function askAnthropic({ key, model, base }, { system, user, schema, effort, maxTokens }, { signal, timeoutMs = 120000 } = {}) {
   const c = await anthropicClient(key, base);
   const body = { model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }], output_config: { effort, format: { type: 'json_schema', schema } } };
   const fb = supportsServerFallback(model);
+  const ctl = new AbortController();
+  const onAbort = () => ctl.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
   let msg;
   try {
-    msg = fb ? await c.beta.messages.stream({ ...body, betas: [FALLBACK_BETA], fallbacks: 'default' }, { signal }).finalMessage() : await c.messages.stream(body, { signal }).finalMessage();
+    msg = fb ? await c.beta.messages.stream({ ...body, betas: [FALLBACK_BETA], fallbacks: 'default' }, { signal: ctl.signal }).finalMessage() : await c.messages.stream(body, { signal: ctl.signal }).finalMessage();
   } catch (e) {
+    if (signal?.aborted) throw new ApiError('abort', '已取消请求');
+    if (ctl.signal.aborted) throw new ApiError('timeout', `请求超时（${Math.ceil(timeoutMs / 1000)} 秒），请缩短输入或稍后重试`);
     if (fb && e instanceof Anthropic.BadRequestError && /fallback|beta/i.test(e.message || '')) {
-      try { msg = await c.messages.stream(body, { signal }).finalMessage(); } catch (e2) { throw wrapAnthropic(e2); }
+      try { msg = await c.messages.stream(body, { signal: ctl.signal }).finalMessage(); } catch (e2) { throw signal?.aborted ? new ApiError('abort', '已取消请求') : wrapAnthropic(e2); }
     } else throw wrapAnthropic(e);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
   }
   if (msg.stop_reason === 'refusal') {
     const d = msg.stop_details || {};

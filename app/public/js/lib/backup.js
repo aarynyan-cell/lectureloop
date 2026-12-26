@@ -23,7 +23,8 @@ API 密钥不在备份里（只保存在各自浏览器），换浏览器后需�
 /** 打包全部数据和录音。返回 { blob, name, lessons, audio, bytes } */
 export async function buildBackup({ onProgress, now = new Date() } = {}) {
   const data = await exportAll();
-  const recs = (await db.all('audio')).filter((r) => r?.blob && r.blob.size > 0);
+  const owners = audioOwners(data);
+  const recs = (await db.all('audio')).filter((r) => r?.blob && r.blob.size > 0 && owners.has(r.lessonId));
   const manifest = recs.map((r) => ({ lessonId: r.lessonId, mime: r.mime || r.blob.type || '', size: r.blob.size, file: `audio/${safe(r.lessonId)}.${audioExt(r.mime || r.blob.type)}` }));
   data.version = 2;
   data.audio = manifest;

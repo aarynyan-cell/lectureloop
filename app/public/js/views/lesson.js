@@ -2,7 +2,7 @@
 import { html, useState, useEffect, useMemo, useRef } from '../h.js';
 import { useStore, actions, getCues, toast, navigate, ttsPrefsFor } from '../store.js';
 import { Player } from '../lib/player.js';
-import { importRecordingFile } from '../lib/recordings.js';
+import { importRecordingFile, speakerHealth } from '../lib/recordings.js';
 import { uid } from '../lib/util.js';
 import { readAudioDuration } from '../lib/importers.js';
 import { fmtDuration, fmtTime } from '../lib/util.js';
@@ -124,7 +124,7 @@ export function Lesson({ route }) {
     if (k === ' ') { e.preventDefault(); player.toggle(); }
     else if (k === 'ArrowLeft') { e.preventDefault(); player.prevCue(); }
     else if (k === 'ArrowRight') { e.preventDefault(); player.nextCue(); }
-    else if (k === 'r' || k === 'R') player.loopCue(Math.max(0, player.curCue));
+    else if (k === 'r' || k === 'R') player.replayCue(Math.max(0, player.curCue));
     else if (k === 'l' || k === 'L') on.loop(Math.max(0, player.curCue));
     else if (k === '[') player.stepRate(-1);
     else if (k === ']') player.stepRate(1);
@@ -135,7 +135,7 @@ export function Lesson({ route }) {
     else if (k === 'Escape') { player.clearLoop(); window.__loopA = null; }
   };
 
-  async function identifySpeakers(){try{const audio=await actions.getAudio(id);if(!audio?.blob){toast('请先录制或绑定本地音频');return;}const recordingId=lesson.recordingId||uid('r_');await actions.updateLesson(id,{recordingId});await importRecordingFile(recordingId,audio.blob);toast('音频已分段，说话人后台识别中');}catch(e){toast(e.message,{kind:'warn'});}}
+  async function identifySpeakers(){try{const audio=await actions.getAudio(id);if(!audio?.blob){toast('请先录制或绑定本地音频');return;}await speakerHealth();const recordingId=lesson.recordingId||uid('r_');await importRecordingFile(recordingId,audio.blob);if(!lesson.recordingId)await actions.updateLesson(id,{recordingId});toast('音频已分段，说话人后台识别中');}catch(e){toast(e.message,{kind:'warn'});}}
   const [tlLabel, tlTone] = TL[lesson.timeline] || TL.estimated;
   const pending = (lesson.corrections || []).filter((c) => c.state === 'pending').length;
   const needNotes = !lesson.notes || lesson.notes.source === 'none';

@@ -101,8 +101,8 @@ h1 { font-size: 22px; } h2 { font-size: 17px; } h3 { font-size: 15px; }
 
 /* ---------- 首页 ---------- */
 .hero { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 14px; }
-.hero .big-cta { background: linear-gradient(135deg, var(--accent), #6b4fd8); color: #fff; border: 0; }
-.hero .big-cta h2 { font-size: 20px; } .hero .big-cta .btn { background: #fff; color: #2b3a9a; border: 0; margin-top: 12px; }
+.hero .big-cta { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+.hero .big-cta h2 { font-size: 20px; } .hero .big-cta .btn { background: var(--accent-fill); color: var(--accent-ink); border: 0; margin-top: 12px; }
 .spark { display: flex; align-items: flex-end; gap: 3px; height: 54px; } .spark i { flex: 1; background: var(--accent-soft); border-radius: 3px 3px 0 0; min-height: 3px; } .spark i.hot { background: var(--stuck); }
 .reason-row { display: grid; grid-template-columns: 74px 1fr 26px; align-items: center; gap: 8px; font-size: 13px; margin: 5px 0; }
 
@@ -180,14 +180,10 @@ mark.hit { background: var(--hl); color: inherit; padding: 0 1px; border-radius:
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 900px) {
-  .app { grid-template-columns: 1fr; padding-bottom: 62px; }
-  .side { position: fixed; z-index: 70; bottom: 0; top: auto; left: 0; right: 0; height: auto; flex-direction: row; padding: 4px; border-right: 0; border-top: 1px solid var(--line); justify-content: space-around; }
-  .side .brand, .side .foot { display: none; }
-  .nav { display: flex; width: 100%; justify-content: space-around; } .nav a { flex-direction: column; gap: 0; font-size: 11px; padding: 4px 8px; position: relative; } .nav .pill { position: absolute; top: 0; right: 4px; margin: 0; }
-  .page { padding: 18px 16px 40px; } .hero { grid-template-columns: 1fr; }
-  .studio { height: auto; min-height: calc(100vh - 62px); } .studio-main { grid-template-columns: 1fr; } .pane + .pane { border-left: 0; border-top: 1px solid var(--line); } .pane { overflow: visible; }
-  .player { position: sticky; bottom: 62px; z-index: 40; } .pair { grid-template-columns: 1fr; }
-  .live { height: calc(100vh - 62px); } .tool { position: static; margin: 0 0 6px; padding: 0 0 8px; }
+  .hero { grid-template-columns: 1fr; }
+  .studio { height: auto; min-height: calc(100dvh - 64px); } .studio-main { grid-template-columns: 1fr; } .pane + .pane { border-left: 0; border-top: 1px solid var(--line); } .pane { overflow: visible; }
+  .player { position: sticky; bottom: 0; z-index: 40; } .pair { grid-template-columns: 1fr; }
+  .live { height: auto; min-height: calc(100dvh - 64px); } .tool { position: static; margin: 0 0 6px; padding: 0 0 8px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
@@ -350,7 +346,7 @@ body{background:var(--bg)}
 .mini-cassette{flex:0 0 auto;width:42px;height:29px;border-radius:5px;padding:9px 7px;display:flex;justify-content:space-between}.mini-cassette span{width:10px;height:10px;border-radius:50%;background:#1c1f20}.brand .mini-cassette{width:36px;height:26px;padding:8px 6px}.brand .mini-cassette span{width:8px;height:8px}.brand>span:last-child{font-family:var(--font-title);font-weight:700;font-size:20px;letter-spacing:-.7px}
 .watch-welcome{background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:16px 0 40px;gap:50px;min-height:320px}.watch-welcome h2{font-size:30px;font-weight:650;letter-spacing:-.5px}.watch-welcome p{font-size:14px}.watch-welcome .btn.lg{font-size:14px;padding:11px 18px;border-radius:12px}.watch-welcome .badge{border-radius:6px}.watch-welcome-tape{padding:22px;border-radius:18px;gap:24px}.watch-welcome-tape .cassette-window{height:112px;border-radius:56px;padding:0 32px}.watch-welcome-tape .cassette-title{font-family:var(--font-title);font-size:23px}
 .watch-stage{display:grid;grid-template-columns:240px minmax(0,1fr);align-items:center;gap:24px;padding:22px}.watch-stage>.row:first-child{grid-column:1/-1}.watch-stage .cassette-cover{padding:14px;gap:14px}.watch-stage .cassette-title{font-size:13px}.watch-stage .cassette-window{height:64px;padding:0 18px;gap:12px}.watch-stage .cassette-foot{font-size:6px}.watch-caption{min-height:160px;padding:12px}.watch-caption p{font-family:var(--font-title);font-size:24px;line-height:1.55}.watch-transport{grid-column:1/-1}.watch-caption small{font-size:15px;line-height:1.6}.watch-insight blockquote{font-family:var(--font-title)}
-.nav a.on{box-shadow:none;background:var(--accent-soft);border-radius:10px;color:var(--ink)}.btn{border-radius:11px}.btn.primary:hover{filter:brightness(.97);color:var(--accent-ink)}.settings-nav button.on{color:var(--ink)}.settings-pane .card{box-shadow:none}.settings-nav button{border-radius:12px}.watch-session .status-dot.online{background:var(--accent-fill)}.big-cta .btn{background:var(--accent-fill);color:var(--accent-ink)}.home-tape{margin-bottom:20px}.page-head h1{font-weight:700}
+.nav a.on{box-shadow:none;background:var(--accent-soft);border-radius:10px;color:var(--ink)}.btn{border-radius:11px}.btn.primary:hover{filter:brightness(.97);color:var(--accent-ink)}.settings-nav button.on{color:var(--ink)}.settings-pane .card{box-shadow:none}.settings-nav button{border-radius:12px}.watch-session .status-dot.online{background:var(--accent-fill)}.hero .big-cta{background:var(--surface);color:var(--ink);border:1px solid var(--line)}.hero .big-cta .btn{background:var(--accent-fill);color:var(--accent-ink)}.home-tape{margin-bottom:20px}.page-head h1{font-weight:700}
 @media(max-width:1100px){.watch-stage{grid-template-columns:190px minmax(0,1fr);gap:18px}.watch-stage .cassette-cover{padding:12px}.watch-stage .cassette-label{gap:6px}.watch-stage .cassette-counter{font-size:10px}}
 @media(max-width:850px){.watch-welcome{gap:28px}.watch-welcome-tape{max-width:420px}.watch-stage{grid-template-columns:1fr}.watch-stage .cassette-cover{max-width:340px;width:100%;margin:auto}.watch-stage .cassette-window{height:72px}.watch-stage .cassette-foot{font-size:8px}.watch-caption{min-height:120px}.brand>span:last-child{display:none}.brand .mini-cassette{display:flex}}
 @media(max-width:560px){.watch-welcome{padding:0 0 28px}.watch-welcome h2{font-size:26px}.watch-welcome-tape{order:-1;gap:16px;padding:16px}.watch-welcome-tape .cassette-window{height:82px}.watch-stage{padding:18px;gap:14px}.watch-caption p{font-size:21px}.watch-stage .cassette-cover{max-width:100%}.watch-welcome-tape .cassette-title{font-size:20px}}

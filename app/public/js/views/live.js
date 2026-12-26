@@ -12,6 +12,7 @@ import { byTime, recapTitle, clampWidth, clampRatio, widthFromPointer, ratioFrom
 import { rangeLabel } from '../lib/recap.js';
 import { Modal, LANGS, useHotkeys } from '../components/ui.js';
 import { SpeakerPanel, SpeakerBadge } from '../components/speakers.js';
+import { removeRecording } from '../lib/recordings.js';
 import { NewCourse } from './library.js';
 
 export const STATUS = { listening: '● 识别中', reconnecting: '重连中…', network: '网络波动，重试中', paused: '已暂停', 'demo-end': '演示结束，可点“结束并归档”', 'no-asr': '仅录音' };
@@ -190,7 +191,7 @@ export function Live({ route }) {
   const hasGroq = !!byok.get('groq')?.key;
   const wOn = !!whisperConfig(settings);
 
-  useEffect(() => { actions.getLiveDraft().then((d) => d?.lines?.length && setDraft(d)); }, []);
+  useEffect(() => { actions.getLiveDraft().then((d) => (d?.lines?.length || d?.recordingId) && setDraft(d)); }, []);
   // 回到上课页时，显示正在进行的会话的课程/标题
   useEffect(() => { if (running) { setCourseId(L.courseId); setTitle(L.title); } }, []);
   // 自动跟随：只有用户本来就在底部时才跟随新字幕；上滑查看前文时不打扰，并提示有多少条新内容
@@ -305,8 +306,8 @@ export function Live({ route }) {
     </div>
 
     <${SpeakerPanel} recordingId=${L.recordingId}/>
-    ${draft && !running ? html`<div class="banner warn">发现上次未归档的课堂草稿（${draft.lines.length} 句，${new Date(draft.ts).toLocaleString()}）。
-      <button class="btn sm" onClick=${recoverDraft}>恢复已保存的课时</button><button class="btn sm ghost" onClick=${() => { actions.clearLiveDraft(); setDraft(null); }}>丢弃</button></div>` : ''}
+    ${draft && !running ? html`<div class="banner warn">发现上次未归档的课堂草稿（${draft.lines.length} 句${draft.recordingId ? ' · 含本地录音' : ''}，${new Date(draft.ts).toLocaleString()}）。
+      <button class="btn sm" onClick=${recoverDraft}>恢复已保存的课时</button><button class="btn sm ghost" onClick=${async () => { await removeRecording(draft.recordingId); await actions.clearLiveDraft(); setDraft(null); }}>丢弃</button></div>` : ''}
 
     ${!running ? html`<div class="stage"><div class="card" style="max-width:640px;margin:auto;font-size:15px">
         <h2>课中：听懂当下，标记卡点</h2>

@@ -24,7 +24,7 @@ async function statusError(r, key) {
   const providerCode = safeDetail(upstream?.code || upstream?.status || '', key);
   const details = Array.isArray(upstream?.details) ? upstream.details : [];
   const retryInfo = details.find((d) => String(d['@type']).endsWith('RetryInfo'));
-  const ra = r.headers.get('retry-after');
+  const ra = r.headers.get('retry-after')?.trim() || null;
   let retryAfter = ra == null ? Number.parseFloat(retryInfo?.retryDelay) : Number(ra);
   if (ra != null && !Number.isFinite(retryAfter)) retryAfter = (Date.parse(ra) - Date.now()) / 1000;
   if (!Number.isFinite(retryAfter) || retryAfter < 0) retryAfter = null;

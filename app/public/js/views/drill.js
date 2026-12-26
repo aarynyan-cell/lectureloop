@@ -78,7 +78,7 @@ function Card({ clip, player, onDone }) {
       const cs = await getCues(lesson.id);
       if (player.__lessonId !== lesson.id) {
         const audio = lesson.hasAudio ? await actions.getAudio(lesson.id) : null;
-        await player.load({ cues: cs, duration: lesson.duration, blob: audio?.blob || null, lang: lesson.srcLang, tts: ttsPrefsFor(lesson.srcLang) });
+        await player.load({ cues: cs, duration: lesson.duration, blob: audio?.blob || null, recordingId: lesson.recordingId || null, lang: lesson.srcLang, tts: ttsPrefsFor(lesson.srcLang) });
         player.__lessonId = lesson.id;
       } else player.updateCues(cs, lesson.duration);
       if (dead) return;
