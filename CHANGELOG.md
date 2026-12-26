@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2 — 2026-12-26
+
+- Verified live Groq transcription, Chinese translation, remote sentence replay and sentence-end pause with a real YouTube MIT OpenCourseWare video (44 seconds of audio).
+- Reject punctuation-only speech-recognition artifacts before saving captions or requesting translation, while preserving short replies, numbers and non-Latin scripts. Added regression coverage.
+- Workspace-only update; the existing 0.4.1 browser extension remains compatible and does not need reloading.
+
 ## 0.4.1 — 2026-12-26
 
 - Fix connecting the hosted original demo after Cloudflare canonicalizes `.html` URLs. Validate the actual pathname so query/hash text cannot masquerade as a demo page.

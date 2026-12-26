@@ -71,6 +71,22 @@ test('watch ASR stops on permanent quota errors, avoids duplicate API calls and 
   for (let i = 0; i < 1000; i++) bounded.add({ ...job, id: String(i) });
   assert.equal(bounded.jobs.length, 12); assert.equal(bounded.paused, true); bounded.close(); release({ words: [], segments: [] }); await waitIdle(bounded);
 });
+test('watch ASR rejects punctuation-only silence without dropping short multilingual speech', async () => {
+  const outputs = [];
+  let calls = 0;
+  const q = new WatchASR({ config: () => ({}), onCues: (c) => outputs.push(c), transcribe: async () => ({
+    words: (calls++ === 0 ? ['.', '?!', '…', '。', '\u200b'] : ['Yes.', '7.', '你好。', 'مرحبًا!', 'Okay', '.']).map((w, i) => ({ w, s: i, e: i + .5 })),
+    segments: [],
+  }) });
+  q.add(job); await waitIdle(q);
+  assert.deepEqual(outputs[0], []);
+  assert.equal(q.done, 1);
+  q.add({ ...job, id: 'speech' }); await waitIdle(q);
+  assert.deepEqual(outputs[1].map((c) => c.text), ['Yes.', '7.', '你好。', 'مرحبًا!', 'Okay.']);
+  assert.equal(outputs[1][0].start, 30);
+  assert.equal(outputs[1].at(-1).end, 38.25);
+  q.close();
+});
 test('cancellation prevents old audio from writing into another episode', async () => {
   let release, commits = 0;
   const q = new WatchASR({ config: () => ({}), onCues: () => commits++, transcribe: () => new Promise((r) => { release = r; }) });

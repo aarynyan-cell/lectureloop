@@ -33,4 +33,10 @@
 
 只连接用户当前选中的视频标签页；关闭视频或工作区会停止采集。API 密钥留在工作区，不交给扩展。
 
+### YouTube 实测记录（2026-12-26）
+
+在 Chrome 中用 [MIT OpenCourseWare 心理学第一讲](https://www.youtube.com/watch?v=2fbrl6WoIyo)实测线上工作区与 0.4.1 扩展。采集开头约 44 秒，通过 Groq 音频转写得到 10 条有效英文片段，生成中文译文；从工作区点击 00:30 的句子，YouTube 跳回对应位置播放并在句末暂停。未导入字幕，播放器没有可读取的 TextTrack；结果来自音频转写。现有第三方字幕扩展保持原设置，验证依据为 LectureLoop 自身的字幕列表和播放器控制。
+
+本次还发现一条静音段的句号噪声，0.4.2 已添加过滤。课程编号、人名等仍需人工核对；分段转写和首次 AI 翻译存在等待，已处理的双语字幕可随回放同步。此记录验证了这一个 YouTube 视频的短片段，不代表所有视频平台、DRM 内容或连续三小时录制均已实测。
+
 自部署需要同步修改 `extension/background.js` 的 APPS、`extension/manifest.json` 的 externally_connectable 以及 `extension/popup.html` 的工作区选项，随后运行 `npm --prefix app run package:extension`。不要把允许来源改成任意网站。

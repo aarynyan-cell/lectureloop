@@ -28,7 +28,16 @@ export class WatchASR {
           if (this.ctl.signal.aborted) break;
           const { words } = filterHallucinations(result);
           const cues = []; let batch = [];
-          const flush = () => { if (!batch.length) return; const start = job.start + batch[0].s * job.rate, end = Math.min(job.start + job.seconds * job.rate, job.start + batch.at(-1).e * job.rate); if (end > start) cues.push({ id: `a-${job.id}-${cues.length}`, start, end, text: joinWords(batch), source: 'asr' }); batch = []; };
+          const flush = () => {
+            if (!batch.length) return;
+            const start = job.start + batch[0].s * job.rate;
+            const end = Math.min(job.start + job.seconds * job.rate, job.start + batch.at(-1).e * job.rate);
+            const text = joinWords(batch);
+            // Silence can produce punctuation even when Whisper reports high confidence.
+            // Keep short replies, numbers and every script; reject only non-speech cues.
+            if (end > start && /[\p{L}\p{N}]/u.test(text)) cues.push({ id: `a-${job.id}-${cues.length}`, start, end, text, source: 'asr' });
+            batch = [];
+          };
           for (const w of words) { if (w.s < 0 || w.s > job.seconds || w.e > job.seconds + .5) continue; batch.push(w); if (/[.!?。？！]$/.test(w.w) || w.e - batch[0].s >= 6) flush(); } flush();
           await this.onCues(cues, job); this.jobs.shift(); this.done++; ok = true; break;
         } catch (e) {
