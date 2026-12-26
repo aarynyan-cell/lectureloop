@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.4 — 2026-12-26
+
+- Prevent an unchanged older workspace tab from overwriting newly recorded subtitles when hidden, refreshed or closed.
+- Save watch records with an atomic revision check. Conflicting stale edits stop writing and show an explicit message; reopening a record reads the latest stored version.
+- Includes the 0.4.3 extension and all automatic language detection, live subtitle, playback and translation fixes below.
+
 ## 0.4.3 — 2026-12-26
 
 - Default new videos to automatic English/French speech detection, with explicit English, French and French-accented English profiles. Save detected language per speech segment; language changes apply to newly queued audio.

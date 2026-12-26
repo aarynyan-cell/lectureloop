@@ -56,6 +56,27 @@ export const db = {
     await req(store(name, 'readwrite').put(val));
     return val;
   },
+  // Synchronous read/modify/write in one transaction, so two tabs cannot both
+  // pass a revision check and then overwrite each other's changes.
+  async update(name, key, mutate) {
+    if (mode === 'memory') {
+      const value = mutate(structuredClone(mem[name].get(key)));
+      if (value !== undefined) mem[name].set(keyOf(name, value), value);
+      return value;
+    }
+    return new Promise((resolve, reject) => {
+      const tx = idb.transaction(name, 'readwrite'), objectStore = tx.objectStore(name);
+      let value;
+      tx.oncomplete = () => resolve(value);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('保存事务已取消'));
+      const read = objectStore.get(key);
+      read.onsuccess = () => {
+        try { value = mutate(read.result); if (value !== undefined) objectStore.put(value); }
+        catch (e) { tx.abort(); reject(e); }
+      };
+    });
+  },
   async del(name, key) {
     if (mode === 'memory') { mem[name].delete(key); return; }
     await req(store(name, 'readwrite').delete(key));

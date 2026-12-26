@@ -9,24 +9,42 @@ import { WatchASR } from './watch-asr.js';
 import { needsWatchTranslation } from './watch-translation.js';
 import { parseSubtitles, activeCues, mediaStart, mediaEnd, safeContext, mergeTimedCues, cleanText, mergeRanges, rangeCovered } from './watch-core.js';
 const KEY = 'watch:episode:';
-let state = { loaded: false, episodes: [], episode: null, connected: false, capture: false, captureInfo: null, liveSince: 0, player: { time: 0, duration: 0, paused: true, rate: 1 }, error: '', translationError: '', translationStatus: '', pending: 0, asr: {}, explaining: null };
+let state = { loaded: false, episodes: [], episode: null, connected: false, capture: false, captureInfo: null, liveSince: 0, player: { time: 0, duration: 0, paused: true, rate: 1 }, error: '', saveError: '', translationError: '', translationStatus: '', pending: 0, asr: {}, explaining: null };
 const subs = new Set();
 const emit = (p = {}) => { state = { ...state, ...p }; subs.forEach((f) => f(state)); };
 export const watchState = () => state;
 export function useWatch() { const [s, set] = useState(state); useEffect(() => { subs.add(set); set(state); return () => subs.delete(set); }, []); return s; }
 let port, trQueue, asrQueue, explainCtl, persistTimer, persistChain = Promise.resolve(), lastPersist = 0, token = '', connecting = false;
+let needsSave = false;
+const revisions = new Map(), conflicts = new Set();
 const send = (m) => { try { port?.postMessage(m); } catch { emit({ connected: false, error: '扩展连接已断开，请重新连接' }); } };
 function persist(immediate = false) {
+  if (!needsSave || !state.episode || conflicts.has(state.episode.id)) return;
   clearTimeout(persistTimer);
   const write = () => {
-    if (!state.episode) return;
-    const e = structuredClone(state.episode); e.updatedAt = Date.now(); lastPersist = Date.now();
-    persistChain = persistChain.catch(() => {}).then(() => db.put('kv', { key: KEY + e.id, value: e })).catch((err) => emit({ error: '保存失败：' + err.message }));
-    emit({ episodes: [e, ...state.episodes.filter((x) => x.id !== e.id)] });
+    if (!needsSave || !state.episode || conflicts.has(state.episode.id)) return;
+    const e = structuredClone(state.episode); needsSave = false; lastPersist = Date.now();
+    persistChain = persistChain.catch(() => {}).then(async () => {
+      if (conflicts.has(e.id)) return;
+      await db.update('kv', KEY + e.id, current => {
+        const expected = revisions.get(e.id) || 0;
+        if ((current?.value?.updatedAt || 0) !== expected) {
+          conflicts.add(e.id);
+          throw new Error('其他标签页已保存更新的资料，本页已停止写入，避免覆盖。请回到最新工作区继续。');
+        }
+        e.updatedAt = Math.max(Date.now(), expected + 1);
+        return { key: KEY + e.id, value: e };
+      });
+      revisions.set(e.id, e.updatedAt);
+      emit({ episodes: [e, ...state.episodes.filter(x => x.id !== e.id)], ...(state.episode?.id === e.id ? { episode: { ...state.episode, updatedAt: e.updatedAt }, saveError: '' } : {}) });
+    }).catch(err => {
+      if (!conflicts.has(e.id) && state.episode?.id === e.id) needsSave = true;
+      if (state.episode?.id === e.id) { send({ type: 'STOP_CAPTURE' }); emit({ capture: false, captureInfo: null, saveError: err.message, error: '保存失败，已停止采集：' + err.message }); }
+    });
   };
   if (immediate) write(); else persistTimer = setTimeout(write, 700);
 }
-function change(p, immediate = false) { if (!state.episode) return; emit({ episode: { ...state.episode, ...p } }); persist(immediate); }
+function change(p, immediate = false) { if (!state.episode) return; needsSave = true; emit({ episode: { ...state.episode, ...p } }); persist(immediate); }
 function captions() {
   const e = state.episode; if (!e) return;
   // Only the user's selected video tab receives subtitle text; keys and AI prompts never leave the workspace via this bridge.
@@ -77,20 +95,24 @@ export const watch = {
   },
   async create({ title = '未命名视频', url = '' } = {}) {
     const e = { id: uid('w_'), title, url, language: 'auto', target: 'zh', cues: [], seen: {}, favorites: [], offset: 0, position: 0, autoTranslate: true, autoPause: false, blind: false, createdAt: Date.now(), updatedAt: Date.now() };
-    await this.select(e); return e;
+    await this.select(e, { fresh: true }); return state.episode;
   },
-  async select(e) {
+  async select(e, { fresh = false } = {}) {
     persist(true); await persistChain;
-    emit({ episode: e, liveSince: e.position || 0, captureInfo: null, player: { time: e.position || 0, duration: e.duration || 0, paused: true, rate: 1 }, error: '', translationError: '', translationStatus: '', pending: 0, asr: {}, explaining: null });
+    const stored = await db.get('kv', KEY + e.id);
+    if (!fresh) e = stored?.value || e;
+    needsSave = fresh; revisions.set(e.id, stored ? e.updatedAt || 0 : 0); conflicts.delete(e.id);
+    emit({ episode: e, liveSince: e.position || 0, captureInfo: null, player: { time: e.position || 0, duration: e.duration || 0, paused: true, rate: 1 }, error: '', saveError: '', translationError: '', translationStatus: '', pending: 0, asr: {}, explaining: null });
     queues(); persist(true); captions();
     if (e.autoTranslate) for (const c of e.cues) if (e.seen[c.id] && needsWatchTranslation(c, e.target)) trQueue.add(c.id);
+    await persistChain;
   },
   async attachDraft(id) {
     if (!state.connected || !state.episode?.url) throw new Error('请先连接视频');
     const draft = state.episodes.find(x => x.id === id && !x.url);
     if (!draft) throw new Error('字幕资料不存在，或已经绑定其他视频');
     const player = state.player, url = state.episode.url;
-    await this.select({...draft, url});
+    await this.select({...draft, url}, { fresh: true });
     emit({player}); this.player(player); captions();
   },
   async connect(extension, session) {
@@ -135,6 +157,7 @@ export const watch = {
     let dirty = cues.length !== e.cues.length;
     for (const c of active) { if (!seen[c.id]) dirty = true; seen[c.id] = true; if (e.autoTranslate && needsWatchTranslation(c, e.target)) trQueue.add(c.id); }
     const jumped = p.seeking || p.time < state.player.time - .5 || Math.abs(p.time - state.player.time) > 3 * (p.rate || 1);
+    if (dirty || p.time !== e.position || p.duration !== e.duration) needsSave = true;
     emit({ player: p, ...(jumped ? { liveSince: p.time } : {}), episode: { ...e, cues, seen, position: p.time, duration: p.duration }, ...(p.missing ? { error: '没有找到播放器，请回到视频页重新连接' } : {}) });
     if (Date.now() - lastPersist > 5000) persist(true); else if (dirty) persist();
     if (jumped || cues.length !== e.cues.length) captions();
@@ -180,6 +203,7 @@ export const watch = {
   },
   retry() { emit({ translationError: '', error: '' }); trQueue?.resume(); asrQueue?.resume(); },
   stopCapture() { send({ type: 'STOP_CAPTURE' }); emit({ capture: false, captureInfo: null }); captions(); },
+  async flush() { persist(true); await persistChain; },
   disconnect() { send({ type: 'DISCONNECT' }); trQueue?.close(); explainCtl?.abort(); persist(true); emit({ connected: false, capture: false }); token = ''; },
   async remove(id) { if (state.episode?.id === id) { asrQueue?.close(); this.disconnect(); clearTimeout(persistTimer); await persistChain; emit({ episode: null }); } await db.del('kv', KEY + id); emit({ episodes: state.episodes.filter((e) => e.id !== id) }); },
 };
