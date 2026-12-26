@@ -50,7 +50,7 @@ export function useHotkeys(handler) {
   useEffect(() => {
     const f = (e) => {
       const t = e.target;
-      if (/INPUT|TEXTAREA|SELECT/.test(t?.tagName) || t?.isContentEditable) return;
+      if (document.querySelector('[aria-modal="true"]') || /INPUT|TEXTAREA|SELECT|BUTTON/.test(t?.tagName) || t?.isContentEditable) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       ref.current(e);
     };

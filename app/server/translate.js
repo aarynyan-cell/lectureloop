@@ -72,7 +72,7 @@ async function viaGoogle(items, source, target) {
 
 // ---------- Claude ----------
 async function viaClaude({ items, source, context = [], glossary = [], accent, fixes = [], background = '', mode }, target) {
-  const task = mode === 'gloss' ? glossTask({ items, context, glossary, accent, fixes, background }) : translateTask({ items, source, target, context, glossary, accent, fixes });
+  const task = mode === 'gloss' ? glossTask({ items, source, context, glossary, accent, fixes, background }) : translateTask({ items, source, target, context, glossary, accent, fixes });
   const { data } = await askJson({ model: FAST_MODEL(), ...task });
   const out = alignTranslation(items, data);
   if (!out) throw new AiError('bad_json', '翻译结果为空', 502);

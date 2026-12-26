@@ -4,6 +4,7 @@ import { fmtTime } from '../lib/util.js';
 import { hideFillers, highlightParts, partOf } from '../lib/text.js';
 import { phraseRegex } from '../lib/glossary.js';
 import { SpeakerBadge } from './speakers.js';
+import { PlayerSentence } from './current-sentence.js';
 import { actions } from '../store.js';
 import { Hl, LANG_SHORT } from './ui.js';
 import { PartRenameDialog } from './dialogs.js';
@@ -79,7 +80,7 @@ export function Transcript({ lesson, cues, player, stuckSet, settings, focusCue,
     const root = box.current;
     if (!el || !root || (!force && !followRef.current)) return;
     const r = el.getBoundingClientRect(), c = root.getBoundingClientRect();
-    if (force || r.top < c.top + c.height * 0.15 || r.bottom > c.top + c.height * 0.8) el.scrollIntoView({ block: 'center', behavior: force ? 'auto' : 'smooth' });
+    if (force || r.top < c.top + c.height * 0.15 || r.bottom > c.top + c.height * 0.8) root.scrollTo({ top: root.scrollTop + r.top - c.top - 12, behavior: force ? 'auto' : 'smooth' });
   };
 
   useEffect(() => player.on('cue', (i) => {
@@ -117,7 +118,9 @@ export function Transcript({ lesson, cues, player, stuckSet, settings, focusCue,
     },
   };
 
-  return html`<div class=${'pane' + (blind ? ' blind' : '')} ref=${box}>
+  return html`<div class=${'pane reader-pane' + (blind ? ' blind' : '')}>
+    <${PlayerSentence} key=${lesson.id} player=${player} cues=${cues} source=${lesson.srcLang} recordingId=${lesson.recordingId} trLang=${tlang} showTr=${showTr} blind=${blind} savedWords=${lesson.language?.vocab || []} settings=${settings} onSaveWord=${(word,cue,gloss)=>actions.addVocabTerm(lesson.id,word,cue.i,{gloss,context:cue.text})}/>
+    <div class="transcript-history" ref=${box}>
     <div class="tool">
       ${langs.length > 0 && html`<div class="seg" role="group" aria-label="译文">${langs.map((l) => html`<button class=${showTr && tlang === l ? 'on' : ''} onClick=${() => { actions.setSetting('trLang', l); actions.setSetting('showTr', showTr && tlang === l ? false : true); }}>${LANG_SHORT[l]}</button>`)}</div>`}
       <label class=${'chip' + (hide ? ' on' : '')} title="仅隐藏显示，不改数据"><input type="checkbox" class="hide" checked=${hide} onChange=${(e) => actions.setSetting('hideFillers', e.target.checked)} />隐藏语气词</label>
@@ -145,6 +148,7 @@ export function Transcript({ lesson, cues, player, stuckSet, settings, focusCue,
         ${isOpen ? cues.slice(p.startCue, p.endCue + 1).map((c) => html`<${CueRow} recordingId=${lesson.recordingId} key=${c.i} cue=${c} stuck=${stuckSet.has(c.i)} trLang=${tlang} showTr=${showTr} hide=${hide} query=${query} editing=${editing === c.i} canSplit=${c.i > p.startCue} on=${handlers} />`) : ''}
       </section>`;
     })}
+    </div>
     ${renaming && html`<${PartRenameDialog} part=${renaming} onSave=${(t) => on.renamePart(renaming.id, t)} onClose=${() => setRenaming(null)} />`}
   </div>`;
 }

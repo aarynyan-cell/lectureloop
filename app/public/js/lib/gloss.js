@@ -31,18 +31,18 @@ const cache = new Map();
  * @param opts     { context: string[]（最近几句字幕）, course, settings }
  * @returns {Promise<{ gloss: string, src: 'glossary'|'domain'|'ai'|'none', err?: string }>}
  */
-export async function lookupGloss(text, { context = [], course = null, settings = {} } = {}) {
-  const off = isTerm(text) ? offlineGloss(text, course) : null;
+export async function lookupGloss(text, { context = [], course = null, settings = {}, source = 'en', signal, wordCard = false } = {}) {
+  const off = source === 'en' && isTerm(text) ? offlineGloss(text, course) : null;
   if (off) return off;
-  const key = `${course?.id || ''}|${norm(text)}|${isTerm(text) ? 'g' : 't'}`;
+  const key = JSON.stringify([course?.id || '', source, norm(text), context.slice(-4), wordCard, course?.glossary, settings.accent]);
   if (cache.has(key)) return cache.get(key);
   if (!translateAvailable()) return { gloss: '', src: 'none', err: '没有翻译服务（在“设置”里填入 API 密钥）' };
   try {
     const h = courseHints(course, settings, { maxFixes: 20 });
-    const r = await translate({ source: 'en', targets: ['zh'], items: [{ i: 0, t: text }], context, glossary: h.glossary.slice(0, 80), accent: h.accent, fixes: h.fixes, background: h.background.slice(0, 600), mode: isTerm(text) ? 'gloss' : 'translate' });
+    const r = await translate({ source, targets: ['zh'], items: [{ i: 0, t: text }], context, glossary: h.glossary.slice(0, 80), accent: h.accent, fixes: h.fixes, background: h.background.slice(0, 600), mode: wordCard || isTerm(text) ? 'gloss' : 'translate' }, { signal });
     const gloss = r.results?.zh?.[0]?.t || '';
     const out = { gloss, src: gloss ? 'ai' : 'none', ...(gloss ? {} : { err: '没有查到释义' }) };
-    if (gloss) cache.set(key, out);
+    if (gloss) { if (cache.size >= 300) cache.delete(cache.keys().next().value); cache.set(key, out); }
     return out;
   } catch (e) { return { gloss: '', src: 'none', err: e.message || '释义查询失败' }; }
 }

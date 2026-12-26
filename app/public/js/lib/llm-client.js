@@ -123,7 +123,7 @@ export async function languageInBrowser(p, options = {}) {
 export async function translateInBrowser({ source, targets, items, context = [], glossary = [], accent, fixes = [], background = '', mode }, sel = byok.sel('fast'), options = {}) {
   const results = {};
   await Promise.all(targets.filter((t) => t !== source).map(async (target) => {
-    const task = mode === 'gloss' ? glossTask({ items, context, glossary, accent, fixes, background }) : translateTask({ items, source, target, context, glossary, accent, fixes });
+    const task = mode === 'gloss' ? glossTask({ items, source, context, glossary, accent, fixes, background }) : translateTask({ items, source, target, context, glossary, accent, fixes });
     const { data } = await ask(sel, task, options);
     const out = alignTranslation(items, data);
     if (!out) throw new ApiError('bad_json', '翻译结果为空');

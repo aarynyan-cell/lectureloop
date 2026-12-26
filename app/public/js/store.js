@@ -483,14 +483,15 @@ actions.updateNotes = async (lessonId, patch) => {
 };
 
 // 手动把一个词加入课时词汇（例如听写时漏听的词）；离线词典里有则带上释义
-actions.addVocabTerm = async (lessonId, term, cue) => {
+actions.addVocabTerm = async (lessonId, term, cue, { gloss = '', context = '' } = {}) => {
   const l = getLesson(lessonId);
   const t = term.trim();
   if (!t) return false;
   const lang = l.language || { source: 'manual', generatedAt: Date.now(), vocab: [], patterns: [] };
-  if (lang.vocab.some((v) => v.term.toLowerCase() === t.toLowerCase())) return false;
+  const found = lang.vocab.find(v => v.term.toLowerCase() === t.toLowerCase());
+  if (found) { if (gloss && gloss !== found.def?.zh) await putLesson({ ...l, language: { ...lang, vocab: lang.vocab.map(v => v === found ? { ...v, def: { ...v.def, zh: gloss } } : v) } }); return false; }
   const d = DOMAIN.find((x) => x.term === t.toLowerCase() || x.aliases.includes(t.toLowerCase()));
-  const item = { term: d?.term || t, pos: d?.pos || '', kind: 'term', def: d?.def || { zh: '', en: '', fr: '' }, cue, count: 1, heardAs: [], status: 'new', manual: true };
+  const item = { term: d?.term || t, pos: d?.pos || '', kind: 'term', def: { ...(d?.def || { zh: '', en: '', fr: '' }), ...(gloss ? { zh: gloss } : {}) }, context, cue, count: 1, heardAs: [], status: 'new', manual: true };
   await putLesson({ ...l, language: { ...lang, vocab: [item, ...lang.vocab] } });
   return true;
 };

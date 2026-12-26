@@ -1,3 +1,4 @@
+import { wordFavorite, upsertWord } from './reading.js';
 import { useState, useEffect } from '../h.js';
 import { db } from '../db.js';
 import { toast, getState, navigate } from '../store.js';
@@ -181,9 +182,9 @@ export const watch = {
   },
   update(p) { change(p); if ('target' in p || 'autoTranslate' in p || 'language' in p) { queues({ keepASR: true }); emit({ pending: 0, translationError: '' }); } if (state.episode.autoTranslate) { for (const c of state.episode.cues) if (state.episode.seen[c.id] && needsWatchTranslation(c, state.episode.target)) trQueue.add(c.id); } captions(); },
   command(command, args = {}) {
-    if(state.connected){send({type:'COMMAND',command,...args});return;}
+    if(state.connected){send({type:'COMMAND',command,...args,...(command==='seek'?{value:args.time??args.value??0}:{})});return;}
     if(!localPlayer)return;
-    if(command==='play')localPlayer.play();if(command==='pause')localPlayer.pause();if(command==='seek')localPlayer.seek(args.time??args.value??0);if(command==='rate')localPlayer.setRate(args.value);
+    if(command==='play'){localPlayer.clearLoop();localPlayer.play();}if(command==='pause')localPlayer.pause();if(command==='seek')localPlayer.seek(args.time??args.value??0);if(command==='rate')localPlayer.setRate(args.value);
     if(command==='replay')localPlayer.playRange(args.start,args.end,{count:1});
   },
   async prepareLocal(){
@@ -239,6 +240,12 @@ export const watch = {
     const e = state.episode, found = e.favorites.find((x) => x.id === c.id);
     change({ favorites: found ? e.favorites.filter((x) => x.id !== c.id) : [...e.favorites, { ...structuredClone(c), savedAt: Date.now() }] }, true);
     toast(found ? '已取消收藏' : '已收藏台词');
+  },
+  async saveWord(word, cue, gloss) {
+    const e = state.episode, item = wordFavorite(word, cue, gloss);
+    if (!e?.seen[cue.id]) throw new Error('请先播放到这句台词');
+    change({ wordFavorites: upsertWord(e.wordFavorites, item) }, true);
+    await this.flush(); if (state.saveError) throw new Error(state.saveError);
   },
   async explain(c) {
     const e = state.episode;

@@ -35,3 +35,20 @@ test('watch session import, seeks, bookmarks, calibration and backup round trip 
   assert.equal(watchState().episode.favorites.length, 1);
   watch.disconnect();
 });
+
+test('word favorites persist with definitions and source cues through edits and backups', async () => {
+  await watch.create({ title: 'Word review fixture' });
+  watch.update({autoTranslate:false}); await watch.import(file(source));
+  const cues=watchState().episode.cues;
+  await assert.rejects(watch.saveWord('Skipped',cues[1],'跳过'),/请先播放/);
+  watch.player({time:1.5,duration:30,paused:true,rate:1});
+  await watch.saveWord('First',cues[0],'第一');
+  await watch.saveWord('First',cues[0],'首个');
+  assert.equal(watchState().episode.wordFavorites.length,1);
+  assert.equal(watchState().episode.wordFavorites[0].gloss,'首个');
+  assert.equal(watchState().episode.favorites.length,0);
+  const data=await exportAll();await importAll(data);
+  const stored=(await db.get('kv','watch:episode:'+watchState().episode.id)).value.wordFavorites[0];
+  assert.equal(stored.cueId,'s0');assert.equal(stored.quote,'First line');assert.equal(stored.gloss,'首个');
+  watch.disconnect();
+});

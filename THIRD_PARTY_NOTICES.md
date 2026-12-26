@@ -21,3 +21,5 @@ Downloaded separately by the startup script; no model weights are bundled in the
 - `sherpa-onnx-pyannote-segmentation-3-0/model.int8.onnx`: upstream package retains the MIT license, Copyright 2022 CNRS; its LICENSE is extracted alongside the weights. [Model releases](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-segmentation-models).
 - `nemo_en_titanet_small.onnx`: ONNX conversion distributed in [sherpa-onnx speaker releases](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models). The [NVIDIA TitaNet-S model card](https://catalog.ngc.nvidia.com/orgs/nvidia/nemo/models/titanet_small) specifies the NeMo Toolkit license; consult that upstream model card for applicable terms.
 - NumPy: BSD-3-Clause. imageio-ffmpeg: BSD-2-Clause; its platform FFmpeg executable has separate FFmpeg licensing. Dependencies retain their included license notices.
+
+- The current-sentence reading interaction and French/English word tokenizer are adapted, with the author's permission, from MulTape (`v2/src/pages/LessonPage.tsx`, `v2/src/text/tokens.ts`). Dictionary data and media are not bundled.

@@ -1,3 +1,4 @@
+import { wordFavorite, upsertWord } from './reading.js';
 import { useState, useEffect } from '../h.js';
 import { db } from '../db.js';
 import { getState, getCues, toast } from '../store.js';
@@ -32,6 +33,7 @@ export const practice={
  async create(input={}){idle();dropReport();recorder?.asr?.close();const s={id:uid('p_'),recordingId:uid('r_'),title:input.title||'口语练习',material:input.material||null,targets:input.targets||[],goal:input.goal||'',language:input.language||input.material?.language||'en',level:input.level||'B1',minutes:input.minutes||15,turns:[],audioKeys:[],duration:0,createdAt:Date.now(),report:null};emit({session:s,phase:'idle',elapsed:0,error:'',asr:null,job:null});await save();return s;},
  async select(s){idle();dropReport();recorder?.asr?.close();await writes.catch(()=>{});s=await restoreAudioDuration(s);emit({session:s,phase:'idle',elapsed:s.duration||0,error:'',asr:null,job:s.job||null});},
  async update(p){if('turns'in p||'targets'in p||'goal'in p||'language'in p){dropReport();p={...p,report:null,job:null};}await patch(p);},
+ async saveWord(word,cue,gloss){await patch({favorites:upsertWord(state.session?.favorites,wordFavorite(word,cue,gloss))});},
  async favorite(item){const favorites=state.session?.favorites||[];const found=favorites.some(x=>x.id===item.id);await patch({favorites:found?favorites.filter(x=>x.id!==item.id):[...favorites,{...item,savedAt:Date.now()}]});toast(found?'已取消收藏':'已收藏表达');},
  async prepareSpeakers(){const s=state.session;if(!s?.audioKeys?.length)return;const recordingId=s.recordingId||uid('r_');if(!s.recordingId)await patch({recordingId});await importRecordingFile(recordingId,await this.audio());},
  async importAudio(file){idle();if(!state.session)await this.create();if(state.session.audioKeys.length||state.session.duration>0)throw new Error('当前练习已有录音，请新建一次练习后导入');const id=state.session.id,recordingId=state.session.recordingId||uid('r_'),key=`practice-${id}-import`;const duration=await readAudioDuration(file);await db.put('audio',{lessonId:key,blob:file,mime:file.type});await patch({recordingId,audioKeys:[key],duration,mime:file.type});try{await importRecordingFile(recordingId,file);}catch(error){emit({error:'录音已保存。启动本地服务后可以继续分析说话人：'+error.message});}},
