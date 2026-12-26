@@ -1,6 +1,7 @@
 import { Chunker, StreamingDownsampler, encodeWav } from './pcm.js';
 let ctx, stream, proc, source, mute, chunker, resampler, player = null, origin = 0, rate = 1, generation = 0, sequence = 0, run = crypto.randomUUID();
 let pending = Promise.resolve();
+let lastMeter = 0;
 const send = (m) => chrome.runtime.sendMessage(m).catch(() => {});
 async function stop(flush = false) {
   if (proc) proc.onaudioprocess = null;
@@ -16,7 +17,7 @@ function reset() {
   origin = player?.time || 0; rate = player?.rate || 1;
   const base = origin, speed = rate, gen = generation;
   const runId = run;
-  chunker = new Chunker({ minSec: 8, maxSec: 20, onSegment: (s) => {
+  chunker = new Chunker({ minSec: 6, maxSec: 12, onSegment: (s) => {
     const id = `${runId}-${sequence++}`;
     pending = pending.catch(() => {}).then(async () => {
       const bytes = new Uint8Array(await encodeWav(s.samples).arrayBuffer());
@@ -45,7 +46,11 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       source.connect(ctx.destination); // tabCapture redirects audio; restore playback without changing system volume.
       proc = ctx.createScriptProcessor(4096, 1, 1); mute = ctx.createGain(); mute.gain.value = 0;
       source.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
-      proc.onaudioprocess = (e) => { if (player && !player.paused && !player.seeking && !player.missing) chunker?.feed(resampler.feed(e.inputBuffer.getChannelData(0))); };
+      proc.onaudioprocess = (e) => {
+        const samples = e.inputBuffer.getChannelData(0), playing = player && !player.paused && !player.seeking && !player.missing;
+        if (playing) chunker?.feed(resampler.feed(samples));
+        if (Date.now() - lastMeter >= 1000) { lastMeter = Date.now(); let energy = 0; if (playing) for (const x of samples) energy += x * x; send({ type: 'CAPTURE_STATUS', level: Math.sqrt(energy / samples.length), buffered: chunker?.sec || 0 }); }
+      };
       reset(); await ctx.resume(); return { ok: true };
     }
     return { ok: true };

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.3 — 2026-12-26
+
+- Stabilize the playback-speed menu during frequent player updates by preserving the control and using string option values.
+- Display delayed live speech in the workspace and video overlay, clearly labelled as recently recognized; preserve original timestamps for replay and suppress stale captions after seeking.
+- Simplify the extension to “Start learning” with explicit live dictation enabled by default, and distinguish the webpage location from local/cloud model selection.
+- Show listening, saved-caption and translation status separately, with an audio level meter; cap speech segments at 12 seconds and buffer two startup segments while the workspace loads.
+- Preserve successful translations immediately and retry only missing or copied-source items once. Resume untranslated saved lines after reconnecting, and report capture failures explicitly.
+- Requires reloading the updated 0.4.3 extension for video-overlay, audio-meter and popup changes. Workspace fixes also work with the earlier extension.
+
 ## 0.4.2 — 2026-12-26
 
 - Verified live Groq transcription, Chinese translation, remote sentence replay and sentence-end pause with a real YouTube MIT OpenCourseWare video (44 seconds of audio).

@@ -11,6 +11,7 @@ function isVideoPage(value) {
   } catch { return false; }
 }
 let session = null, port = null;
+let startupAudio = [], waitingForWorkspace = false;
 const ready = chrome.storage.session.get('watchSession').then((r) => { session = r.watchSession || null; });
 const save = () => chrome.storage.session.set({ watchSession: session });
 const send = (msg) => { try { port?.postMessage(msg); } catch { port = null; } };
@@ -20,6 +21,7 @@ async function stop() {
   await offscreen({ type: 'STOP_CAPTURE', flush: !!port });
   await source({ type: 'DETACH' });
   send({ type: 'DISCONNECTED' });
+  startupAudio = []; waitingForWorkspace = false;
   port?.disconnect(); port = null; session = null; await save();
   await chrome.action.setBadgeText({ text: '' });
 }
@@ -32,6 +34,7 @@ async function connect(m) {
   const info = await chrome.tabs.sendMessage(tab.id, { type: 'PROBE' }, { frameId: 0 });
   if (!info?.video) throw new Error('没有找到 HTML5 视频。请先开始播放；嵌入式播放器请在其原网站打开。');
   session = { sourceTab: tab.id, app: m.app, token: crypto.randomUUID(), url: info.url, title: info.title, capture: false };
+  waitingForWorkspace = true;
   try {
     // Obtain stream ID before activating another tab: Chrome requires the user's source-tab gesture.
     let streamId;
@@ -62,12 +65,17 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         if (m.url !== session.url) { send({ type: 'ERROR', error: '视频网页已改变，请用扩展重新连接这一集' }); await stop(); return; }
         session.player = m; send(m); await offscreen({ type: 'PLAYER', player: m });
       }
-      if (m.type === 'FAVORITE') send({ type: 'FAVORITE' });
+      if (m.type === 'FAVORITE') send({ type: 'FAVORITE', cueId: typeof m.cueId === 'string' ? m.cueId.slice(0, 200) : '' });
       if (m.type === 'PLAYER_ERROR') send({ type: 'ERROR', error: String(m.error || '').slice(0, 300) });
     }
     if (sender.url === chrome.runtime.getURL('offscreen.html') && session) {
-      if (m.type === 'AUDIO') { if (port) send(m); else { await offscreen({ type: 'STOP_CAPTURE' }); session.capture = false; await save(); } }
-      if (m.type === 'CAPTURE_ERROR') { session.capture = false; await save(); send({ type: 'ERROR', error: m.error }); }
+      if (m.type === 'CAPTURE_STATUS') send({ type: 'CAPTURE_STATUS', level: Math.min(1, Math.max(0, Number(m.level) || 0)), buffered: Math.min(20, Math.max(0, Number(m.buffered) || 0)) });
+      if (m.type === 'AUDIO') {
+        if (port) send(m);
+        else if (waitingForWorkspace && startupAudio.length < 2) startupAudio.push(m);
+        else { await offscreen({ type: 'STOP_CAPTURE' }); session.capture = false; session.captureError = '字幕页连接超时，听写已停止。请回视频页通过扩展重新开始。'; await save(); }
+      }
+      if (m.type === 'CAPTURE_ERROR') { session.capture = false; session.captureError = String(m.error || '音频采集已结束'); await save(); send({ type: 'CAPTURE_STOPPED' }); send({ type: 'ERROR', error: session.captureError }); await chrome.action.setBadgeText({ text: 'ON' }); }
     }
     return { ok: true };
   })().then(reply, (e) => reply({ ok: false, error: e.message }));
@@ -84,14 +92,21 @@ chrome.runtime.onConnectExternal.addListener((p) => {
       await source({ type: 'ATTACH' });
       send({ type: 'CONNECTED', title: session.title, url: session.url, capture: session.capture });
       if (session.player) send(session.player);
+      waitingForWorkspace = false;
+      for (const audio of startupAudio) send(audio);
+      startupAudio = [];
+      if (session.captureError) send({ type: 'ERROR', error: session.captureError });
       return;
     }
     if (port !== p || !session) return;
-    if (m.type === 'COMMAND' && ['play', 'pause', 'seek', 'replay', 'rate'].includes(m.command)) await source(m);
+    if (m.type === 'COMMAND' && ['play', 'pause', 'seek', 'replay', 'rate'].includes(m.command)) {
+      try { await chrome.tabs.sendMessage(session.sourceTab, m, { frameId: 0 }); }
+      catch { send({ type: 'ERROR', error: '播放器未收到操作，请回到视频页通过扩展重新连接。' }); }
+    }
     if (m.type === 'CAPTIONS' && Array.isArray(m.cues) && m.cues.length <= 15000) await source(m);
     if (m.type === 'STOP_CAPTURE') { await offscreen({ ...m, flush: true }); if (!session) return; session.capture = false; await save(); send({ type: 'CAPTURE_STOPPED' }); await chrome.action.setBadgeText({ text: 'ON' }); }
     if (m.type === 'DISCONNECT') await stop();
   });
-  p.onDisconnect.addListener(() => { clearTimeout(timer); if (port === p) { port = null; offscreen({ type: 'STOP_CAPTURE' }); if (session) { session.capture = false; save(); } source({ type: 'DETACH' }); } });
+  p.onDisconnect.addListener(() => { clearTimeout(timer); if (port === p) { port = null; startupAudio = []; waitingForWorkspace = false; offscreen({ type: 'STOP_CAPTURE' }); if (session) { session.capture = false; save(); } source({ type: 'DETACH' }); } });
 });
 chrome.tabs.onRemoved.addListener(async (id) => { await ready; if (session && [session.sourceTab, session.appTab].includes(id)) await stop(); });

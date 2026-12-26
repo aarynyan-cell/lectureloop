@@ -19,3 +19,18 @@ test('video-page validation accepts hosted clean demo URLs while rejecting works
  for(const url of ['https://lt.multape.workers.dev/watch-demo','https://lt.multape.workers.dev/watch-demo.html','https://lt.multape.workers.dev/watch-demo/','http://127.0.0.1:8787/watch-demo.html?check=tail-stop','https://example.test/video'])assert.equal(context.isVideoPage(url),true,url);
  for(const url of ['https://lt.multape.workers.dev/#/watch','https://lt.multape.workers.dev/?next=/watch-demo.html','https://lt.multape.workers.dev/#/watch-demo.html','https://lt.multape.workers.dev/watch-demo/settings','http://127.0.0.1:8787/#/practice','chrome://extensions/','not a URL'])assert.equal(context.isVideoPage(url),false,url);
 });
+test('slow workspace startup buffers at most two audio segments and reports capture failure explicitly',async()=>{
+ let onMessage,onConnect,saved;const forwarded=[],offscreen=[];
+ const chrome={storage:{session:{get:async()=>({}),set:async value=>{saved=value.watchSession;}}},scripting:{executeScript:async()=>{}},tabCapture:{getMediaStreamId:async()=> 'stream'},offscreen:{createDocument:async()=>{}},tabs:{get:async()=>({id:1,url:'https://example.test/video'}),create:async()=>({id:2}),sendMessage:async(id,m)=>m.type==='PROBE'?{video:true,url:'https://example.test/video',title:'Original test'}:undefined,onRemoved:{addListener(){}}},runtime:{id:'test',getURL:path=>'chrome-extension://test/'+path,getContexts:async()=>[{}],sendMessage:async m=>{offscreen.push(m);return {ok:true};},onMessage:{addListener:fn=>onMessage=fn},onConnectExternal:{addListener:fn=>onConnect=fn}},action:{setBadgeText:async()=>{},setBadgeBackgroundColor:async()=>{}}};
+ vm.runInNewContext(code,{chrome,URL,setTimeout,clearTimeout,crypto});
+ const call=(m,url)=>new Promise(resolve=>onMessage(m,{url},resolve));
+ await call({type:'CONNECT',tabId:1,app:'https://lt.multape.workers.dev/',audio:true},chrome.runtime.getURL('popup.html'));
+ for(let i=0;i<3;i++)await call({type:'AUDIO',id:'audio-'+i,data:'test'},chrome.runtime.getURL('offscreen.html'));
+ assert.equal(saved.capture,false);assert.match(saved.captureError,/连接超时/);
+ let handler,disconnect;const port={sender:{tab:{id:2},url:saved.app},onMessage:{addListener:fn=>handler=fn},onDisconnect:{addListener:fn=>disconnect=fn},postMessage:m=>forwarded.push(m),disconnect:()=>disconnect?.()};
+ onConnect(port);await handler({type:'HELLO',session:saved.token});
+ assert.deepEqual(forwarded.filter(m=>m.type==='AUDIO').map(m=>m.id),['audio-0','audio-1']);
+ assert.ok(forwarded.some(m=>m.type==='ERROR'&&/连接超时/.test(m.error)));
+ await call({type:'CAPTURE_ERROR',error:'track ended'},chrome.runtime.getURL('offscreen.html'));
+ assert.ok(forwarded.some(m=>m.type==='CAPTURE_STOPPED'));assert.ok(forwarded.some(m=>m.type==='ERROR'&&m.error==='track ended'));port.disconnect();
+});

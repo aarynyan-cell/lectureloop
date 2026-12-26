@@ -2,6 +2,7 @@
 // 浏览器只能调用这几个固定任务，不能透传任意 prompt。
 import { askJson, MODEL, AiError } from './claude.js';
 import { watchTask, sanitizeWatch } from '../public/js/lib/watch-core.js';
+import { translateWatch } from '../public/js/lib/watch-translation.js';
 import { practiceTask, sanitizePractice } from '../public/js/lib/practice-core.js';
 
 export async function generatePractice(p) {
@@ -10,6 +11,7 @@ export async function generatePractice(p) {
 }
 
 export async function generateWatch(p) {
+  if (p.mode === 'translate') return translateWatch(p, async task => (await askJson({ model: MODEL(), ...watchTask(task) })).data);
   const { data } = await askJson({ model: MODEL(), ...watchTask(p) });
   return sanitizeWatch(data, p.mode, p.items);
 }

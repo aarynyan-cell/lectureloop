@@ -103,7 +103,12 @@ export async function notesInBrowser(p, options = {}) {
   return { model, notes: sanitizeNotes(data, p.cues.length) };
 }
 export async function watchInBrowser(p, options = {}) {
-  const { data } = await ask(byok.sel(p.mode === 'translate' ? 'fast' : 'main'), watchTask(p), options);
+  const selection = byok.sel(p.mode === 'translate' ? 'fast' : 'main');
+  if (p.mode === 'translate') {
+    const { translateWatch } = await import('./watch-translation.js');
+    return translateWatch(p, async task => (await ask(selection, watchTask(task), options)).data, options);
+  }
+  const { data } = await ask(selection, watchTask(p), options);
   return sanitizeWatch(data, p.mode, p.items);
 }
 export async function practiceInBrowser(p, options = {}) {
