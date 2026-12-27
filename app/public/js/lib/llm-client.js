@@ -67,6 +67,7 @@ async function askAnthropic({ key, model, base }, { system, user, schema, effort
   const ctl = new AbortController();
   const onAbort = () => ctl.abort();
   signal?.addEventListener('abort', onAbort, { once: true });
+  if (signal?.aborted) ctl.abort();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   let msg;
   try {
@@ -75,7 +76,7 @@ async function askAnthropic({ key, model, base }, { system, user, schema, effort
     if (signal?.aborted) throw new ApiError('abort', '已取消请求');
     if (ctl.signal.aborted) throw new ApiError('timeout', `请求超时（${Math.ceil(timeoutMs / 1000)} 秒），请缩短输入或稍后重试`);
     if (fb && e instanceof Anthropic.BadRequestError && /fallback|beta/i.test(e.message || '')) {
-      try { msg = await c.messages.stream(body, { signal: ctl.signal }).finalMessage(); } catch (e2) { throw signal?.aborted ? new ApiError('abort', '已取消请求') : wrapAnthropic(e2); }
+      try { msg = await c.messages.stream(body, { signal: ctl.signal }).finalMessage(); } catch (e2) { throw signal?.aborted ? new ApiError('abort', '已取消请求') : ctl.signal.aborted ? new ApiError('timeout', '请求超时，请缩短输入或稍后重试') : wrapAnthropic(e2); }
     } else throw wrapAnthropic(e);
   } finally {
     clearTimeout(timer);

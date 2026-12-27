@@ -1,7 +1,7 @@
 (() => {
   if (globalThis.__lectureloopWatch) return;
   globalThis.__lectureloopWatch = true;
-  let video, timer, overlay, shadow, cues = [], autoPause = false, blind = false, live = false, liveSince = 0, replayEnd = null, lastTime = 0, lastActive = '', attached = false;
+  let video, timer, overlay, shadow, cues = [], autoPause = false, blind = false, live = false, liveSince = 0, replayEnd = null, replaySeek = null, lastTime = 0, lastActive = '', attached = false;
   const findVideo = () => [...document.querySelectorAll('video')].filter((v) => v.getBoundingClientRect().width > 20).sort((a, b) => Number(b === video) - Number(a === video) || (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight))[0];
   const msg = (m) => {
     try {
@@ -10,7 +10,7 @@
       return true;
     } catch { remove(); return false; }
   };
-  const remove = () => { clearInterval(timer); timer = null; attached = false; overlay?.remove(); overlay = null; cues = []; replayEnd = null; live = false; liveSince = 0; lastActive = ''; lastTime = 0; };
+  const remove = () => { clearInterval(timer); timer = null; attached = false; overlay?.remove(); overlay = null; cues = []; replayEnd = replaySeek = null; live = false; liveSince = 0; lastActive = ''; lastTime = 0; };
   function makeOverlay() {
     if (overlay) return;
     overlay = document.createElement('div'); overlay.dataset.lectureloop = 'captions';
@@ -29,12 +29,17 @@
     const c = cues.filter(c => c.source === 'asr' && c.start >= liveSince - 1 && c.end <= video.currentTime + .15 && video.currentTime - c.end <= 45 * (video.playbackRate || 1)).at(-1);
     return c ? [c] : [];
   };
-  function replay(c) { if (!c || !video) return; video.currentTime = Math.max(0, c.start); replayEnd = c.end; video.play().catch(() => msg({type:'PLAYER_ERROR',error:'浏览器阻止了自动播放，请先在原视频页面点一次播放，再重播这句。'})); }
+  function replay(c) { if (!c || !video) return; replaySeek = Math.max(0, c.start); video.currentTime = replaySeek; replayEnd = c.end; lastTime = replaySeek; video.play().catch(() => msg({type:'PLAYER_ERROR',error:'浏览器阻止了自动播放，请先在原视频页面点一次播放，再重播这句。'})); }
   function tick() {
     if (!video?.isConnected) video = findVideo();
     if (!video) { msg({ type: 'PLAYER', url: location.href, missing: true, time: 0, paused: true }); return; }
     const time = video.currentTime, native = [];
-    if (video.seeking || time < lastTime - .5 || Math.abs(time - lastTime) > 3 * (video.playbackRate || 1)) { liveSince = time; if (video.seeking) replayEnd = null; }
+    const ownSeek = replaySeek != null && Math.abs(time - replaySeek) < .25;
+    if (video.seeking || time < lastTime - .5 || Math.abs(time - lastTime) > 3 * (video.playbackRate || 1)) {
+      liveSince = time;
+      if (!ownSeek) replayEnd = replaySeek = null;
+    }
+    if (!video.seeking) replaySeek = null;
     const active = displayed(), delayed = !!active.length && !current().length;
     for (const track of video.textTracks || []) for (const c of track.activeCues || []) native.push({ start: c.startTime, end: c.endTime, text: c.text });
     if (replayEnd != null && time >= replayEnd) { video.pause(); replayEnd = null; }

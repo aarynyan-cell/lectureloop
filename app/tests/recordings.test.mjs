@@ -61,3 +61,34 @@ test('manual speaker merges apply both old automatic labels and explicit correct
  const record={aliases:{B:'A'},intervals:[{start:0,end:2,speaker:'B'}],overrides:{manual:'B'}};
  assert.deepEqual(cueSpeakers(record,{id:'auto',start:0,end:2}),['A']);assert.deepEqual(cueSpeakers(record,{id:'manual',start:3,end:4}),['A']);
 });
+test('a late speaker result from before restore cannot alter the restored recording',async()=>{
+ const {resetRecordingCaches}=await import('../public/js/lib/recordings.js');
+ const id='restore-in-flight';await pauseSpeakers(id);await appendAudio(id,{key:'old-take',blob:encodeWav(new Float32Array(16000)),start:0,seconds:1});
+ let finish,entered;const started=new Promise(r=>entered=r),original=globalThis.fetch;
+ globalThis.fetch=async url=>url.endsWith('/health')?{ok:true,json:async()=>({ready:true})}:new Promise(resolve=>{finish=resolve;entered();});
+ try{
+  const task=analyzeRecording(id,{resume:true});await started;
+  resetRecordingCaches();
+  await updateRecording(id,r=>({...r,segments:[],done:[],profiles:[],intervals:[],speakerStatus:'Restored'}));
+  finish({ok:true,json:async()=>({segments:[{start:0,end:1,speaker:0}],speakers:[{speaker:0,embedding:[1,0]}]})});await task;
+  const restored=await getRecording(id);assert.deepEqual(restored.intervals,[]);assert.deepEqual(restored.done,[]);assert.equal(restored.speakerStatus,'Restored');
+ }finally{globalThis.fetch=original;}
+});
+test('a speed change during segment loading wins and metadata listeners are released',async()=>{
+ const {SegmentedEngine}=await import('../public/js/lib/segmented-player.js');const OriginalAudio=globalThis.Audio;
+ globalThis.Audio=class{
+  currentTime=0;readyState=0;paused=true;listeners=new Map();
+  addEventListener(type,fn){const set=this.listeners.get(type)||new Set();set.add(fn);this.listeners.set(type,set);}
+  removeEventListener(type,fn){this.listeners.get(type)?.delete(fn);}
+  emit(type){for(const fn of [...this.listeners.get(type)||[]])fn();}
+  pause(){this.paused=true;}async play(){this.paused=false;}removeAttribute(){}load(){}
+ };
+ const id='loading-rate';await pauseSpeakers(id);await appendAudio(id,{key:'loading-rate-1',blob:encodeWav(new Float32Array(32000)),start:0,seconds:2});
+ const p=new SegmentedEngine(id);
+ try{
+  await p.ready();const seeking=p.seek(.5);await new Promise(r=>setImmediate(r));
+  p.setRate(1.5);p.el.emit('loadedmetadata');await seeking;
+  assert.equal(p.el.playbackRate,1.5,'an in-flight load cannot restore the old speed');
+  assert.equal(p.el.listeners.get('loadedmetadata').size,0);assert.equal(p.el.listeners.get('error').size,0);
+ }finally{p.dispose();globalThis.Audio=OriginalAudio;}
+});

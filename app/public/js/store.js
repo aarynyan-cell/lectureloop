@@ -1,4 +1,5 @@
 import { removeRecording, resetRecordingCaches } from './lib/recordings.js';
+import { recordingOwner } from './lib/recording-lock.js';
 // 应用状态 + 动作。所有写入走这里：先写 IndexedDB，成功后更新内存并通知订阅者。
 import { useState, useEffect, useRef } from './h.js';
 import { db, openDb, exportAll, importAll, clearAll } from './db.js';
@@ -154,6 +155,12 @@ async function reloadAll() {
     import('./lib/watch.js').then((m) => m.watch.reload()).catch(() => {}),
     import('./lib/practice.js').then((m) => m.practice.reload()).catch(() => {}),
   ]);
+}
+
+async function guardDataReplacement() {
+  const {watchState} = await import('./lib/watch.js');
+  const w = watchState();
+  if (recordingOwner() || w.capture || w.disconnecting) throw new Error('请先结束并保存当前录制，再恢复备份或清空数据');
 }
 
 export const actions = {
@@ -454,16 +461,19 @@ export const actions = {
   // ----- 数据 -----
   async exportData() { return exportAll(); },
   async importData(json) {
+    await guardDataReplacement();
     await importAll(json);
     await reloadAll();
   },
   /** 从备份文件恢复（.zip 完整备份含录音；.json 只有文字，不会动现有录音）。会替换当前全部数据 */
   async restoreBackup(file, opts) {
+    await guardDataReplacement();
     const r = await restoreBackup(file, opts);
     await reloadAll();
     return r;
   },
   async resetAll() {
+    await guardDataReplacement();
     await clearAll();
     tcache.clear();
     resetRecordingCaches();

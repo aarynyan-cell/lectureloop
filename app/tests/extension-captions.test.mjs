@@ -57,3 +57,14 @@ test('video captions gain speaker labels without delaying or replacing bilingual
  h.call({type:'CAPTIONS',cues:[cue]});h.tick();assert.equal(h.overlay().shadow.getElementById('original').textContent,'Original line');
  h.call({type:'CAPTIONS',cues:[{...cue,speaker:'A · Teacher'}]});h.tick();assert.equal(h.overlay().shadow.getElementById('original').textContent,'A · Teacher · Original line');assert.equal(h.overlay().shadow.getElementById('translation').textContent,'原句');
 });
+test('replay survives its own asynchronous seek but a later manual seek cancels it',()=>{
+ const h=harness();h.call({type:'ATTACH'});
+ h.call({type:'COMMAND',command:'replay',start:10,end:13});
+ h.video.seeking=true;h.tick();h.tick();
+ h.video.seeking=false;h.video.currentTime=10.2;h.tick();
+ h.video.currentTime=13.1;h.tick();assert.equal(h.video.paused,true,'slow replay seek must not cancel the sentence endpoint');
+ h.call({type:'COMMAND',command:'replay',start:10,end:13});
+ h.video.seeking=true;h.tick();h.video.seeking=false;h.tick();
+ h.video.currentTime=11;h.video.seeking=true;h.tick();
+ h.video.seeking=false;h.video.currentTime=14;h.tick();assert.equal(h.video.paused,false,'manual seeking cancels replay');
+});

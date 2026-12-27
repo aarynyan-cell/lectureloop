@@ -22,6 +22,8 @@ npx wrangler deploy
 
 配置中 `main` 指向 `app/worker/index.js`，静态目录为 `app/public`。`/relay` 走 Worker，其余使用静态资源；`_headers` 提供内容安全策略。没有放入共享模型密钥。确认部署地址 `/version.json` 是预期版本，再刷新页面。
 
+维护本项目现有公开演示 `https://lt.multape.workers.dev/` 时，需显式使用 `npx wrangler deploy --name lt`，预检同样添加 `--name lt --dry-run`。仓库默认名称 `lectureloop` 与正式 Worker `lt` 不同，直接按默认名部署不会更新这个正式地址。自行部署者应使用自己的 Worker 名称。
+
 也可连接 GitHub 自动部署，部署命令为 `npm --prefix app run package:extension && npx wrangler deploy`，根目录为仓库根目录。本仓库的 GitHub Actions 只负责测试，不默认申请你的 Cloudflare token。
 
 中继只允许登记的公开 API 主机，转发当前用户请求中的密钥并保留 Retry-After/配额响应头；不支持 localhost、任意 URL 或模型管理。公共 demo 的维护者/托管方在中继链路上具有技术访问能力，完全自主使用请自行部署。

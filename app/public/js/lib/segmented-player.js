@@ -24,10 +24,13 @@ export class SegmentedEngine {
     this.el.pause();this.loading=true;this.segment=null;
     const row=await db.get('audio',seg.key);if(generation!==this.version)return;if(!row?.blob){this.loading=false;this._playing=false;return;}
     if(this.url)URL.revokeObjectURL(this.url);this.url=URL.createObjectURL(row.blob);this.el.src=this.url;
-    if(this.el.readyState<1&&this.el.addEventListener){await new Promise(res=>{let done=false;const fin=()=>{if(!done){done=true;res();}};this.el.addEventListener('loadedmetadata',fin,{once:true});this.el.addEventListener('error',fin,{once:true});setTimeout(fin,1500);});}
+    if(this.el.readyState<1&&this.el.addEventListener){await new Promise(res=>{
+      let done=false;const fin=()=>{if(done)return;done=true;clearTimeout(timer);this.el.removeEventListener?.('loadedmetadata',fin);this.el.removeEventListener?.('error',fin);res();};
+      const timer=setTimeout(fin,1500);this.el.addEventListener('loadedmetadata',fin,{once:true});this.el.addEventListener('error',fin,{once:true});
+    });}
     if(generation!==this.version)return;
     this.segment=seg;this.loading=false;
-    this.el.currentTime=targetOffset;this.el.playbackRate=rate;
+    this.el.currentTime=targetOffset;this.el.playbackRate=Math.max(.0625,Math.min(16,this.rate/seg.rate));
     if(this._playing)await this.el.play().catch(()=>{this._playing=false;});
     this.onUpdate?.();
   }

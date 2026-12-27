@@ -61,6 +61,7 @@ class TtsEngine {
     return Math.min(c.start + el, Math.max(c.start, c.end - 0.001));
   }
   _speak(i) {
+    this.finishedCue = null;
     const my = ++this.token; // 先递增再 cancel：旧 utterance 的回调会因 token 不符被忽略
     speechSynthesis.cancel();
     if (i >= this.cues.length) { this._playing = false; this._t = this.duration; return; }
@@ -70,7 +71,7 @@ class TtsEngine {
     const speakChunk = (k) => {
       if (my !== this.token || !this._playing) return;
       if (k >= chunks.length) {
-        if (this.stopAtCue != null && i >= this.stopAtCue) { this._playing = false; this._t = Math.max(this.cues[i].start, this.cues[i].end - 0.02); this.stopAtCue = null; this.onUpdate?.(); return; }
+        if (this.stopAtCue != null && i >= this.stopAtCue) { this._playing = false; this._t = Math.max(this.cues[i].start, this.cues[i].end - 0.02); this.finishedCue = i; this.stopAtCue = null; this.onUpdate?.(); return; }
         return this._speak(i + 1);
       }
       const u = new SpeechSynthesisUtterance(chunks[k]);
@@ -185,7 +186,7 @@ export class Player {
     this._startRaf();
     this.emit('state', this.state);
   }
-  pause() { if (this.engine?.kind === 'tts') this.engine.stopAtCue = null; this.engine?.pause(); this._tick(false); this.emit('state', this.state); }
+  pause() { this.engine?.pause(); this._tick(false); this.emit('state', this.state); }
   toggle() { this.engine?.playing ? this.pause() : this.play(); }
   seek(t) { this._seeking = true; this.engine?.seek(clamp(t, 0, this.duration)); this.rep = 0; this._tick(false); }
   seekCue(i, play = false) { const c = this.cues[clamp(i, 0, this.cues.length - 1)]; if (!c) return; this.seek(c.start + 0.001); if (play) this.play(); }
@@ -247,7 +248,9 @@ export class Player {
     if (!e) return;
     let t = e.time;
     // Check loop end BEFORE updating curCue so single-cue replay never jumps to the next cue on stop.
-    if (this.loop && e.playing && t >= this.loop.b - 0.03) {
+    const speechReplay = e.kind === 'tts' && this.loop?.cueIndex != null && this.loop.left === 1;
+    const speechFinished = speechReplay && e.finishedCue === this.loop.cueIndex;
+    if (this.loop && (speechReplay ? speechFinished : e.playing && t >= this.loop.b - 0.03)) {
       this.loop.left -= 1;
       if (this.loop.left > 0) {
         e.seek(this.loop.a);
@@ -255,7 +258,7 @@ export class Player {
       } else {
         const finished = this.loop;
         this.loop = null;
-        if (e.kind === 'tts') e.stopAtCue = null;
+        if (e.kind === 'tts') { e.stopAtCue = null; e.finishedCue = null; }
         e.pause();
         const settle = Math.max(finished.a, finished.b - 0.03);
         if (t >= finished.b - 0.01) { e.seek(settle); t = settle; }

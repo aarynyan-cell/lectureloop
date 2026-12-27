@@ -71,6 +71,6 @@ export const practice={
    }catch(e){if(state.session?.id===s.id&&ctl===ac)emit({error:e.message});throw e;}finally{if(ctl===ac)ctl=null;}
  },
  pauseReport(){ctl?.abort();},
- async remove(id){idle();dropReport();await writes.catch(()=>{});const s=state.sessions.find(x=>x.id===id);await removeRecording(s?.recordingId);for(const key of s?.audioKeys||[])await db.del('audio',key);await db.del('kv',PREFIX+id);emit({sessions:state.sessions.filter(x=>x.id!==id),...(state.session?.id===id?{session:null,job:null}:{})});},
+ async remove(id){idle();dropReport();await writes.catch(()=>{});const s=(await db.get('kv',PREFIX+id))?.value||state.sessions.find(x=>x.id===id);await removeRecording(s?.recordingId);for(const key of s?.audioKeys||[])await db.del('audio',key);await db.del('kv',PREFIX+id);emit({sessions:state.sessions.filter(x=>x.id!==id),...(state.session?.id===id?{session:null,job:null}:{})});},
 };
 if(typeof window!=='undefined')window.addEventListener('beforeunload',event=>{if(['recording','paused','saving','starting'].includes(state.phase)){event.preventDefault();event.returnValue='';}});

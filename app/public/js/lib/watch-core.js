@@ -1,9 +1,10 @@
 // Pure watch-mode rules. No provider, DOM, storage, or title/plot information here.
 export const MAX_CUES = 15000;
+const entityCharacter = n => Number.isInteger(n) && n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : '\uFFFD';
 export const cleanText = (s) => String(s || '')
   .replace(/<[^>]*>/g, '').replace(/\{\\[^}]*\}/g, '')
-  .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-  .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+  .replace(/&#x([0-9a-f]+);/gi, (_, h) => entityCharacter(parseInt(h, 16)))
+  .replace(/&#(\d+);/g, (_, d) => entityCharacter(Number(d)))
   .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ')
   .trim().slice(0, 4000);
 export function parseSubtitles(text) {

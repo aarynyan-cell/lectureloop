@@ -16,7 +16,7 @@ import { WatchASR } from './watch-asr.js';
 import { needsWatchTranslation } from './watch-translation.js';
 import { parseSubtitles, activeCues, mediaStart, mediaEnd, safeContext, mergeTimedCues, cleanText, mergeRanges, rangeCovered } from './watch-core.js';
 const KEY = 'watch:episode:';
-let state = { loaded: false, episodes: [], episode: null, connected: false, capture: false, captureInfo: null, liveSince: 0, player: { time: 0, duration: 0, paused: true, rate: 1 }, error: '', saveError: '', translationError: '', translationStatus: '', pending: 0, asr: {}, explaining: null };
+let state = { loaded: false, episodes: [], episode: null, connected: false, disconnecting: false, capture: false, captureInfo: null, liveSince: 0, player: { time: 0, duration: 0, paused: true, rate: 1 }, error: '', saveError: '', translationError: '', translationStatus: '', pending: 0, asr: {}, explaining: null };
 const subs = new Set();
 const emit = (p = {}) => { state = { ...state, ...p }; subs.forEach((f) => f(state)); };
 export const watchState = () => state;
@@ -120,7 +120,7 @@ export const watch = {
     trQueue?.close(); asrQueue?.close(); explainCtl?.abort();
     stopSpeakerSubscription?.(); stopSpeakerSubscription = null; speakerRecord = null;
     clearTimeout(persistTimer); needsSave = false; revisions.clear(); conflicts.clear(); skippedTranslations.clear(); token = '';
-    emit({ loaded: false, episode: null, connected: false, capture: false, microphone: false, localReady: false, captureInfo: null, replayCueId: null, error: '', saveError: '', translationError: '', translationStatus: '', pending: 0, asr: {}, explaining: null });
+    emit({ loaded: false, episode: null, connected: false, disconnecting: false, capture: false, microphone: false, localReady: false, captureInfo: null, replayCueId: null, error: '', saveError: '', translationError: '', translationStatus: '', pending: 0, asr: {}, explaining: null });
     await this.load(true);
   },
   async create({ title = '未命名视频', url = '' } = {}) {
@@ -129,7 +129,7 @@ export const watch = {
   },
   async select(e, { fresh = false, allowConnected = false } = {}) {
     if(micSession)throw new Error('请先结束录制');
-    if(!allowConnected&&state.capture&&state.connected)throw new Error('请先结束当前视频采集，再切换素材');
+    if(!allowConnected&&state.connected&&(state.capture||state.disconnecting))throw new Error('请先结束当前视频采集，再切换素材');
     replay=null; lastLocalTime=0; emit({replayCueId:null});
     localPlayer?.dispose();localPlayer=null;
     persist(true); await persistChain;
@@ -173,6 +173,15 @@ export const watch = {
       port?.disconnect();
       const p = chrome.runtime.connect(extension, { name: 'lectureloop-watch-v1' }); port = p;
       let messageChain = Promise.resolve();
+      const finishConnection = async (error) => {
+        if (p !== port) return;
+        // Received audio must reach IndexedDB before the bridge and local player change.
+        await archiveWrites;
+        port = null; token = '';
+        emit({ connected: false, disconnecting: false, capture: false, captureInfo: null, ...(error ? { error } : {}) });
+        persist(true); await persistChain;
+        await this.prepareLocal();
+      };
       p.onMessage.addListener((m) => { messageChain = messageChain.then(async () => {
         if (p !== port) return;
         if (m.type === 'CONNECTED') {
@@ -186,7 +195,7 @@ export const watch = {
             emit({ connected: false, capture: false, error: err.message });
             return;
           }
-          localPlayer?.dispose();localPlayer=null;emit({ connected: true, localReady:false, capture: !!m.capture, error: '' }); captions();
+          localPlayer?.dispose();localPlayer=null;emit({ connected: true, disconnecting:false, localReady:false, capture: !!m.capture, error: '' }); captions();
           if (m.capture && !byok.get('groq')?.key) emit({error:'声音正在本机保存；自动听写需要 Groq 密钥，也可导入字幕。'});
         }
         if (m.type === 'PLAYER' && state.episode) this.player(m);
@@ -199,10 +208,14 @@ export const watch = {
         if (m.type === 'CAPTURE_STARTED' && state.connected) emit({capture:true});
         if (m.type === 'CAPTURE_STOPPED') { emit({ capture: false, captureInfo: null }); captions(); }
         if (m.type === 'ERROR') emit({ error: m.error });
-        if (m.type === 'DISCONNECTED') { emit({ connected: false, capture: false });await this.prepareLocal(); }
+        if (m.type === 'DISCONNECTED') await finishConnection();
         if (m.type === 'FAVORITE' && state.episode) { const c = m.cueId ? state.episode.cues.find(c => c.id === m.cueId && state.episode.seen[c.id]) : activeCues(state.episode, state.player.time)[0]; if (c) this.favorite(c); }
       }).catch((e) => emit({ error: e.message })); });
-      p.onDisconnect.addListener(() => { const error = chrome.runtime.lastError?.message; if (p !== port) return; port = null; emit({ connected: false, capture: false, error: error ? '连接失效，请回到视频标签页，通过扩展重新连接。' : state.error }); });
+      p.onDisconnect.addListener(() => {
+        const error = chrome.runtime.lastError?.message;
+        // Chrome may deliver this event while earlier onMessage handlers await storage.
+        messageChain = messageChain.then(() => finishConnection(error ? '连接失效，请回到视频标签页，通过扩展重新连接。' : '')).catch(e => emit({error:e.message}));
+      });
       p.postMessage({ type: 'HELLO', session });
     } catch (e) { emit({ error: e.message }); }
     finally { connecting = false; }
@@ -358,12 +371,14 @@ export const watch = {
   async flush() { persist(true); await persistChain; await archiveWrites; },
   disconnect() {
     replay=null; emit({replayCueId:null});
-    const oldPort = port; port = null;
-    try { oldPort?.postMessage({ type: 'DISCONNECT' }); } catch {}
-    try { oldPort?.disconnect(); } catch {}
     explainCtl?.abort(); persist(true);
-    emit({ connected: false, capture: false, captureInfo: null }); token = '';
-    if (state.episode) queues({ keepASR: true });
+    if (port) {
+      if (state.disconnecting) return;
+      emit({disconnecting:true});
+      try { port.postMessage({type:'DISCONNECT'}); return; }
+      catch { try { port.disconnect(); } catch {} port=null; }
+    }
+    emit({ connected: false, disconnecting:false, capture: false, captureInfo: null }); token = '';
     this.prepareLocal().catch(e=>emit({error:e.message}));
   },
   async remove(id) {
@@ -376,9 +391,9 @@ export const watch = {
       trQueue?.close(); explainCtl?.abort();
       clearTimeout(persistTimer); await persistChain;
       localPlayer?.dispose(); localPlayer = null;
-      emit({ episode: null, connected: false, capture: false, localReady: false, captureInfo: null });
+      emit({ episode: null, connected: false, disconnecting: false, capture: false, localReady: false, captureInfo: null });
     }
-    const record=state.episodes.find(e=>e.id===id);
+    const record=(await db.get('kv',KEY+id))?.value||state.episodes.find(e=>e.id===id);
     await removeRecording(record?.recordingId);
     if(record?.audioKey)await db.del('audio',record.audioKey);
     await db.del('kv', KEY + id);

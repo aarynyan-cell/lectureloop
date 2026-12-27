@@ -2,11 +2,12 @@ import { db } from '../db.js';
 import { useState, useEffect } from '../h.js';
 import { matchSpeakers } from './recording-core.js';
 const PREFIX='recording:', listeners=new Map(), cache=new Map(), loading=new Map(), running=new Set(), stopped=new Set(), activeImports=new Set(), removed=new Set();
+let cacheGeneration = 0;
 export const SPEAKER_URL='http://127.0.0.1:8766';
 function notify(id,value){cache.set(id,value);listeners.get(id)?.forEach(f=>f(value));}
-export function resetRecordingCaches(){cache.clear();loading.clear();stopped.clear();removed.clear();listeners.forEach((set,id)=>set.forEach(f=>f(null)));}
-export async function getRecording(id){if(!id)return null;const r=(await db.get('kv',PREFIX+id))?.value||null;notify(id,r);return r;}
-function ensureRecording(id){if(!id||cache.has(id))return;if(loading.has(id))return;const p=getRecording(id).catch(()=>{}).finally(()=>loading.delete(id));loading.set(id,p);}
+export function resetRecordingCaches(){cacheGeneration++;cache.clear();loading.clear();running.clear();stopped.clear();removed.clear();listeners.forEach((set,id)=>set.forEach(f=>f(null)));}
+export async function getRecording(id){if(!id)return null;const generation=cacheGeneration,r=(await db.get('kv',PREFIX+id))?.value||null;if(generation===cacheGeneration)notify(id,r);return r;}
+function ensureRecording(id){if(!id||cache.has(id))return;if(loading.has(id))return;const p=getRecording(id).catch(()=>{}).finally(()=>{if(loading.get(id)===p)loading.delete(id);});loading.set(id,p);}
 export function subscribeRecording(id,fn){const set=listeners.get(id)||new Set();listeners.set(id,set);set.add(fn);return()=>set.delete(fn);}
 export function useRecording(id){const [r,set]=useState(()=>id&&cache.has(id)?cache.get(id):null);useEffect(()=>{set(id&&cache.has(id)?cache.get(id):null);if(!id)return;const setForId=listeners.get(id)||new Set();listeners.set(id,setForId);setForId.add(set);ensureRecording(id);return()=>setForId.delete(set);},[id]);return r;}
 export async function updateRecording(id,fn){const row=await db.update('kv',PREFIX+id,old=>({key:PREFIX+id,value:fn(old?.value||{id,segments:[],profiles:[],intervals:[],done:[],overrides:{},createdAt:Date.now()})}));notify(id,row.value);return row.value;}
@@ -44,17 +45,19 @@ export async function importRecordingFile(id,file){
 }
 export function pauseSpeakers(id){stopped.add(id);return updateRecording(id,r=>({...r,speakerStatus:'已暂停，可继续',autoSpeakers:false}));}
 export async function analyzeRecording(id,{resume=false}={}){
+  const generation=cacheGeneration;
   if(resume){stopped.delete(id);await updateRecording(id,r=>({...r,autoSpeakers:true,speakerError:''}));}
+  if(generation!==cacheGeneration)return;
   if(running.has(id)||stopped.has(id))return;running.add(id);
   try{
     await speakerHealth();
     let busyRetries=0;
-    while(!stopped.has(id)){
+    while(generation===cacheGeneration&&!stopped.has(id)){
       const record=await getRecording(id), seg=record?.segments.find(s=>!record.done.includes(s.key));if(!seg)break;
       await updateRecording(id,r=>({...r,speakerStatus:`后台区分说话人 · ${r.done.length}/${r.segments.length}`,speakerError:''}));
       const audio=await db.get('audio',seg.key);if(!audio?.blob)throw new Error('录音片段缺失，请恢复完整备份');
       const response=await fetch(SPEAKER_URL+'/diarize',{method:'POST',headers:{'Content-Type':'audio/wav','X-LectureLoop':'1'},body:audio.blob,signal:AbortSignal.timeout(120000)});
-      const result=await response.json();if(removed.has(id))return;
+      const result=await response.json();if(generation!==cacheGeneration||removed.has(id)||stopped.has(id))return;
       if(response.status===429&&busyRetries<3){busyRetries++;await new Promise(res=>setTimeout(res,1000*busyRetries));continue;}
       busyRetries=0;
       if(!response.ok)throw new Error(result.error||'本地分析失败');
@@ -63,7 +66,7 @@ export async function analyzeRecording(id,{resume=false}={}){
         const intervals=result.segments.filter(s=>matched.mapping[s.speaker]&&Number.isFinite(s.start)&&Number.isFinite(s.end)&&s.start>=0&&s.end>s.start&&s.end<=seg.seconds+.2).map(s=>({start:seg.start+s.start*seg.rate,end:Math.min(seg.end,seg.start+s.end*seg.rate),speaker:matched.mapping[s.speaker],key:seg.key}));
         return {...r,profiles:matched.profiles,intervals:[...r.intervals,...intervals],done:[...r.done,seg.key],speakerStatus:'说话人已更新',speakerError:''};});
     }
-  }catch(e){stopped.add(id);if(removed.has(id))return;await updateRecording(id,r=>({...r,speakerStatus:'说话人待处理',speakerError:e.name==='TypeError'?'启动本地说话人服务后点“继续识别”。字幕和录音不受影响。':e.message})).catch(()=>{});}
-  finally{running.delete(id);}
+  }catch(e){if(generation!==cacheGeneration||removed.has(id))return;stopped.add(id);await updateRecording(id,r=>({...r,speakerStatus:'说话人待处理',speakerError:e.name==='TypeError'?'启动本地说话人服务后点“继续识别”。字幕和录音不受影响。':e.message})).catch(()=>{});}
+  finally{if(generation===cacheGeneration)running.delete(id);}
 }
 export async function removeRecording(id){if(!id)return;removed.add(id);stopped.add(id);const r=await getRecording(id);for(const s of r?.segments||[])await db.del('audio',s.key);await db.del('kv',PREFIX+id);notify(id,null);}

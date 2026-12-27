@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.5 (Web) / 0.5.2 (Extension)
+
+- Preserve sentence replay across the seek initiated by replay itself; later manual seeking still cancels replay.
+- Keep the extension connection until the final audio blocks are saved, then prepare local playback. Process disconnect events after previously received messages.
+- Honor speed changes made while a recording segment loads, and release metadata listeners after each load.
+- Wait for actual utterance completion in TTS sentence replay instead of cutting speech at an estimated subtitle timestamp; retain replay through pause/resume.
+- Tolerate invalid Unicode numeric entities in imported subtitles.
+- Ignore stale speaker results after backup restore/cache reset, and refuse destructive data replacement during active recording.
+- Delete material audio from persistent metadata even when the tape library has not loaded its mode controller yet.
+- Preserve cancellation during Claude client initialization and classify fallback timeouts correctly.
+- Validation and remaining limits: [review report](docs/REVIEW-0.5.5.md).
+
 ## 0.5.4 (Web) / 0.5.1 (Extension) — 2026-12-26
 
 - **Recording & playback integrity**:

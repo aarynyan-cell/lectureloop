@@ -6,3 +6,4 @@ export function claimRecording(next) {
   owner = next;
 }
 export function releaseRecording(current) { if (owner === current) owner = null; }
+export function recordingOwner() { return owner; }

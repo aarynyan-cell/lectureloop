@@ -73,7 +73,7 @@ export function Watch({ route }) {
         <a class="btn sm" href=${'#/practice?source=watch&id=' + e.id}>用来练口语</a>
         ${e.url ? html`<a class="btn sm" href=${e.url} target="_blank" rel="noreferrer">打开原视频 ↗</a>` : ''}
         ${s.capture ? html`<button class="btn sm" onClick=${() => watch.stopCapture()}>停止音频采集</button>` : ''}
-        ${s.connected ? html`<button class="btn sm" onClick=${() => watch.disconnect()}>断开并本地回听</button>` : html`<button class="btn sm" onClick=${guard(async()=>{const item=await watch.create();navigate('/watch?id='+item.id);})}>新建字幕资料</button>`}
+        ${s.connected ? html`<button class="btn sm" disabled=${s.disconnecting} onClick=${() => watch.disconnect()}>${s.disconnecting?'正在保存录音…':'断开并本地回听'}</button>` : html`<button class="btn sm" onClick=${guard(async()=>{const item=await watch.create();navigate('/watch?id='+item.id);})}>新建字幕资料</button>`}
       </div>
       <${SeriesPicker} mode="watch" value=${e.seriesId} onChange=${id=>watch.update({seriesId:id})} disabled=${s.capture}/>
       <div class="watch-pipeline" role="status"><span><b>听写</b> ${e.imported ? '已导入字幕' : speechStatus}${s.captureInfo ? html`<meter aria-label="视频音量" min="0" max="0.15" value=${s.captureInfo.level}></meter>` : ''}</span><span><b>字幕</b> ${s.saveError ? '本页待保存' : '已保存'} ${e.cues.length} 句${s.asr.pending ? ` · ${s.asr.pending} 段处理中` : ''}</span><span><b>翻译</b> ${!e.autoTranslate ? '未开启' : s.translationError ? '部分待重试' : s.translationStatus || (s.pending ? `${s.pending} 句等待中` : '已跟上')}<small>${modelLabel('fast') || '未配置文字模型'}</small></span></div>

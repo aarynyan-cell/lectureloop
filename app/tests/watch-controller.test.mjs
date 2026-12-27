@@ -70,6 +70,36 @@ test('connected review settles YouTube overshoot and opens the saved source with
   await watch.openCue(e,'r2');assert.equal(watchState().connected,true);assert.equal(watchState().replayCueId,null);
   assert.ok(commands.some(x=>x.type==='COMMAND'&&x.command==='seek'&&Math.abs(x.value-43.701)<.001));
   assert.match(location.hash,/cue=r2/);
-  watch.disconnect();await watch.flush();
+  watch.disconnect();receive({type:'DISCONNECTED'});await new Promise(r=>setImmediate(r));await watch.flush();
  }finally{globalThis.chrome=previous;}
+});
+test('disconnect drains the final archive message even if the bridge closes before async handlers finish',async()=>{
+ const originalChrome=globalThis.chrome,originalAudio=globalThis.Audio;
+ globalThis.self ||= globalThis;
+ globalThis.cancelAnimationFrame ||= ()=>{};
+ globalThis.Audio=class {currentTime=0;readyState=1;addEventListener(){}pause(){}async play(){}removeAttribute(){}load(){}};
+ let receive,closed;const sent=[];
+ const p={postMessage:m=>sent.push(m),disconnect(){closed?.();},onMessage:{addListener:fn=>receive=fn},onDisconnect:{addListener:fn=>closed=fn}};
+ globalThis.chrome={runtime:{connect:()=>p}};
+ const {getRecording,pauseSpeakers}=await import('../public/js/lib/recordings.js');
+ const {encodeWav}=await import('../public/js/lib/pcm.js');
+ try{
+  const e=await watch.create({title:'Final archive regression',url:'https://example.test/tail'});
+  watch.update({autoTranslate:false});await watch.flush();await pauseSpeakers(e.recordingId);
+  await watch.connect('a'.repeat(32),'tail-test');receive({type:'CONNECTED',url:e.url,title:e.title,capture:true});
+  for(let i=0;i<30&&!watchState().connected;i++)await new Promise(r=>setImmediate(r));
+  const {actions}=await import('../public/js/store.js');
+  await assert.rejects(actions.resetAll(),/结束并保存/);
+  assert.ok(await db.get('kv','watch:episode:'+e.id),'active capture must be protected before clearing any data');
+  watch.disconnect();
+  assert.equal(watchState().connected,true,'keep the bridge alive while offscreen flushes');
+  const blob=encodeWav(new Float32Array(16000));
+  receive({type:'RECORD_AUDIO',id:'tail',start:12,seconds:1,rate:1,data:Buffer.from(await blob.arrayBuffer()).toString('base64')});
+  receive({type:'DISCONNECTED'});closed();
+  for(let i=0;i<60&&!watchState().localReady;i++)await new Promise(r=>setImmediate(r));
+  assert.equal((await getRecording(e.recordingId)).segments.length,1);
+  assert.equal(watchState().connected,false);assert.equal(watchState().localReady,true);
+  assert.ok(sent.some(m=>m.type==='RECORD_SAVED'&&m.id==='tail'));
+  await watch.remove(e.id);
+ }finally{globalThis.chrome=originalChrome;globalThis.Audio=originalAudio;}
 });
