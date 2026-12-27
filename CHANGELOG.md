@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.6 (Web) / 0.5.3 (Extension)
+
+- Timestamp PCM batches in the audio worklet so delayed main-thread delivery cannot move already-captured audio into the future.
+- Preserve real capture gaps, including repeated gaps shorter than half a second and missing input at the start of an epoch; reset the audio/session clock mapping after pause or context interruption.
+- Clear a PCM block before notifying its consumer, preventing duplicate saves if a storage error synchronously pauses recording.
+- Keep the worklet bundled with the extension in sync; existing extension messages remain compatible.
+- Validation and limits: [capture timing review](docs/REVIEW-0.5.6.md).
+
 ## 0.5.5 (Web) / 0.5.2 (Extension)
 
 - Preserve sentence replay across the seek initiated by replay itself; later manual seeking still cancels replay.

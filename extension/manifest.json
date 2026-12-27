@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LectureLoop · 看剧学语言",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "minimum_chrome_version": "116",
   "description": "连接当前视频，同步双语字幕、逐句重播、收藏台词；可选标签页音频实时转写。",
   "permissions": [

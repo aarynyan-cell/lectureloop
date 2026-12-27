@@ -353,5 +353,3 @@ test('audio-worklet stamps capture startFrame and flushes immediately on dropout
   assert.equal(emitted[1].startFrame, 10000);
   assert.equal(emitted[1].samples.length, 128);
 });
-
-
