@@ -3,7 +3,7 @@ export class PCMBlocks {
   constructor(onBlock, seconds = 12, rate = 16000) { this.onBlock = onBlock; this.rate = rate; this.size = Math.round(seconds * rate); this.reset(); }
   reset(start = 0, speed = 1) { this.flush(); this.start = start; this.speed = speed; this.buffer = new Float32Array(this.size); this.used = 0; }
   feed(samples) { let offset = 0; while (offset < samples.length) { const n = Math.min(this.size - this.used, samples.length - offset); this.buffer.set(samples.subarray(offset, offset + n), this.used); this.used += n; offset += n; if (this.used === this.size) this.flush(); } }
-  flush() { if (!this.used) return; const seconds = this.used / this.rate; this.onBlock({ samples: this.buffer.slice(0, this.used), start: this.start, seconds, rate: this.speed }); this.start += seconds * this.speed; this.used = 0; }
+  flush() { if (!this.used) return; const start = this.start, seconds = this.used / this.rate, samples = this.buffer.slice(0, this.used); this.start += seconds * this.speed; this.used = 0; this.onBlock({ samples, start, seconds, rate: this.speed }); }
 }
 export function segmentAt(segments, time) { return segments.filter(s => s.start <= time + .025 && s.end > time).sort((a,b) => b.savedAt - a.savedAt)[0]; }
 export function nextSegment(segments, time) { return segments.filter(s => s.end > time + .025).sort((a,b) => a.start - b.start || b.savedAt - a.savedAt)[0]; }

@@ -201,26 +201,157 @@ test('RequestQueue wraps Web Lock AbortError into ApiError(abort)', async () => 
   assert.equal(err.code, 'abort');
 });
 
-test('PCMRecorder pause/resume increments epoch and resets failure flag without leaking stale PCM', async () => {
+test('PCMRecorder message backlog preserves contiguous capture intervals [0,12] and [12,24] even when elapsed() is 24', async () => {
   const { PCMRecorder } = await import('../public/js/lib/pcm-recorder.js');
+  const { PCMBlocks } = await import('../public/js/lib/recording-core.js');
+  const { StreamingDownsampler } = await import('../public/js/lib/pcm.js');
+  const { getRecording, removeRecording } = await import('../public/js/lib/recordings.js');
+
+  for (const withFrames of [true, false]) {
+    const recId = `r_backlog_${withFrames}_${Date.now()}`;
+    const rec = new PCMRecorder({ stream: {}, id: recId, elapsed: () => 24, onError: () => {} });
+    rec.ctx = { sampleRate: 16000, state: 'running', close: async () => {} };
+    rec.resampler = new StreamingDownsampler(16000);
+    rec.blocks = new PCMBlocks((s) => rec.save(s), 12, 16000);
+    rec.baseElapsed = 0;
+    rec.blocks.reset(0);
+
+    // Two consecutive 12-second PCM blocks delivered in a burst when main-thread elapsed() === 24
+    rec.handleMessage({ type: 'PCM', epoch: 0, startFrame: withFrames ? 0 : null, samples: new Float32Array(12 * 16000) });
+    rec.handleMessage({ type: 'PCM', epoch: 0, startFrame: withFrames ? 12 * 16000 : null, samples: new Float32Array(12 * 16000) });
+    await rec.pending;
+
+    const stored = await getRecording(recId);
+    assert.deepEqual(
+      stored.segments.map((s) => [s.start, s.end]),
+      [[0, 12], [12, 24]],
+      `backlog (withFrames=${withFrames}) must save [0,12] and [12,24], never jumping to [24,36]`,
+    );
+    await removeRecording(recId);
+  }
+});
+
+test('PCMRecorder distinguishes genuine capture frame dropout from delivery lag using worklet startFrame', async () => {
+  const { PCMRecorder } = await import('../public/js/lib/pcm-recorder.js');
+  const { PCMBlocks } = await import('../public/js/lib/recording-core.js');
+  const { StreamingDownsampler } = await import('../public/js/lib/pcm.js');
+  const { getRecording, removeRecording } = await import('../public/js/lib/recordings.js');
+
+  const recId = 'r_dropout_' + Date.now();
+  // Main thread receives messages late at elapsed()=40, while audio thread actually dropped 5s between 12s and 17s
+  const rec = new PCMRecorder({ stream: {}, id: recId, elapsed: () => 40, onError: () => {} });
+  rec.ctx = { sampleRate: 16000, state: 'running', close: async () => {} };
+  rec.resampler = new StreamingDownsampler(16000);
+  rec.blocks = new PCMBlocks((s) => rec.save(s), 12, 16000);
+  rec.baseElapsed = 0;
+  rec.blocks.reset(0);
+
+  // 12s captured continuously starting at frame 0 -> [0, 12]
+  rec.handleMessage({ type: 'PCM', epoch: 0, startFrame: 0, samples: new Float32Array(12 * 16000) });
+  // 5s capture dropout: next captured samples begin at frame 17*16000 -> [17, 29] (NOT 40!)
+  rec.handleMessage({ type: 'PCM', epoch: 0, startFrame: 17 * 16000, samples: new Float32Array(12 * 16000) });
+  await rec.pending;
+
+  const stored = await getRecording(recId);
+  assert.deepEqual(stored.segments.map((s) => [s.start, s.end]), [[0, 12], [17, 29]]);
+  await removeRecording(recId);
+
+  // Also verify 48 kHz downsampling with a partial pre-gap block [0,4] and 5s capture dropout -> [9,21]
+  const rec48Id = 'r_dropout48_' + Date.now();
+  const rec48 = new PCMRecorder({ stream: {}, id: rec48Id, elapsed: () => 50, onError: () => {} });
+  rec48.ctx = { sampleRate: 48000, state: 'running', close: async () => {} };
+  rec48.resampler = new StreamingDownsampler(48000);
+  rec48.blocks = new PCMBlocks((s) => rec48.save(s), 12, 16000);
+  rec48.baseElapsed = 0;
+  rec48.blocks.reset(0);
+  rec48.handleMessage({ type: 'PCM', epoch: 0, startFrame: 48000, samples: new Float32Array(4 * 48000) });
+  rec48.handleMessage({ type: 'PCM', epoch: 0, startFrame: 10 * 48000, samples: new Float32Array(12 * 48000) });
+  await rec48.pending;
+  const stored48 = await getRecording(rec48Id);
+  assert.deepEqual(stored48.segments.map((s) => [s.start, s.end]), [[0, 4], [9, 21]]);
+  await removeRecording(rec48Id);
+});
+
+test('PCMRecorder handles AudioContext statechange interruption and pause/resume cleanly', async () => {
+  const { PCMRecorder } = await import('../public/js/lib/pcm-recorder.js');
+  const { PCMBlocks } = await import('../public/js/lib/recording-core.js');
+  const { StreamingDownsampler } = await import('../public/js/lib/pcm.js');
+  const { getRecording, removeRecording } = await import('../public/js/lib/recordings.js');
+
   const posted = [];
-  const saved = [];
-  const rec = new PCMRecorder({ stream: {}, id: 'r_epoch', elapsed: () => 5, onError: () => {} });
-  rec.node = { port: { postMessage: (m) => posted.push(m), onmessage: null }, disconnect() {} };
-  rec.ctx = { sampleRate: 16000, close: async () => {} };
-  rec.resampler = { feed: (x) => x };
-  rec.blocks = { feed: (x) => saved.push(x.length), flush: () => {}, reset: () => {} };
-  rec.failed = true;
+  let wall = 0;
+  const recId = 'r_interrupt_' + Date.now();
+  const rec = new PCMRecorder({ stream: {}, id: recId, elapsed: () => wall, onError: () => {} });
+  rec.ctx = { sampleRate: 16000, state: 'running', close: async () => {} };
+  rec.node = { port: { postMessage: (m) => posted.push(m) }, disconnect() {} };
+  rec.resampler = new StreamingDownsampler(16000);
+  rec.blocks = new PCMBlocks((s) => rec.save(s), 12, 16000);
+  rec.baseElapsed = 0;
+  rec.blocks.reset(0);
+
+  // Capture 4s before OS audio interruption
+  rec.handleMessage({ type: 'PCM', epoch: 0, startFrame: 0, samples: new Float32Array(4 * 16000) });
+  rec.ctx.state = 'interrupted';
+  rec.handleContextState();
+  // Stale epoch-0 frame arriving during interruption must be dropped
+  rec.handleMessage({ type: 'PCM', epoch: 0, startFrame: 4 * 16000, samples: new Float32Array(16000) });
+  // OS audio resumes at wall=15s
+  wall = 15;
+  rec.ctx.state = 'running';
+  rec.handleContextState();
+  const afterIntEpoch = rec.epoch;
+  // Stale frame from before resume dropped; fresh frame starts at 15s
+  rec.handleMessage({ type: 'PCM', epoch: afterIntEpoch - 1, startFrame: 5 * 16000, samples: new Float32Array(16000) });
+  rec.handleMessage({ type: 'PCM', epoch: afterIntEpoch, startFrame: 100 * 16000, samples: new Float32Array(6 * 16000) });
+
+  // Pause flushes the 6s partial block [15, 21]; resume at wall=21 resets failed flag and drops old epoch
+  wall = 21;
   rec.pause();
   const pauseEpoch = rec.epoch;
-  assert.deepEqual(posted.at(-1), { type: 'RESET', epoch: pauseEpoch });
+  rec.failed = true;
   rec.resume();
   assert.equal(rec.failed, false);
-  assert.equal(rec.epoch, pauseEpoch + 1);
-  assert.deepEqual(posted.at(-1), { type: 'RESET', epoch: rec.epoch });
-  // Simulate handler logic: old epoch PCM must be ignored while current epoch is accepted
-  const accept = (data) => data.type === 'PCM' && data.epoch === rec.epoch && rec.active && !rec.paused;
-  assert.equal(accept({ type: 'PCM', epoch: pauseEpoch, samples: new Float32Array(16) }), false);
-  assert.equal(accept({ type: 'PCM', epoch: rec.epoch, samples: new Float32Array(16) }), true);
+  rec.handleMessage({ type: 'PCM', epoch: pauseEpoch, startFrame: 106 * 16000, samples: new Float32Array(16000) });
+  rec.handleMessage({ type: 'PCM', epoch: rec.epoch, startFrame: 200 * 16000, samples: new Float32Array(12 * 16000) });
+  await rec.pending;
+
+  const stored = await getRecording(recId);
+  assert.deepEqual(stored.segments.map((s) => [s.start, s.end]), [[0, 4], [15, 21], [21, 33]]);
+  assert.ok(posted.every((m) => m.type === 'RESET' && typeof m.epoch === 'number'));
+  await removeRecording(recId);
 });
+
+test('audio-worklet stamps capture startFrame and flushes immediately on dropout or frame jump', async () => {
+  const vm = await import('node:vm');
+  const { readFile } = await import('node:fs/promises');
+  const code = await readFile(new URL('../public/js/lib/audio-worklet.js', import.meta.url), 'utf8');
+  let Processor, emitted = [];
+  const sandbox = {
+    Float32Array,
+    currentFrame: 0,
+    AudioWorkletProcessor: class { constructor() { this.port = { onmessage: null, postMessage: (m) => emitted.push(m) }; } },
+    registerProcessor: (_, P) => { Processor = P; },
+  };
+  vm.runInNewContext(code, sandbox);
+  const proc = new Processor();
+  const block = new Float32Array(128).fill(0.1);
+
+  // Feed 2 render quanta at frames 0 and 128
+  sandbox.currentFrame = 0; proc.process([[block]]);
+  sandbox.currentFrame = 128; proc.process([[block]]);
+  assert.equal(emitted.length, 0);
+
+  // Frame jump from 256 -> 10000: must flush [0..256) immediately and start new batch at 10000
+  sandbox.currentFrame = 10000; proc.process([[block]]);
+  assert.equal(emitted.length, 1);
+  assert.equal(emitted[0].startFrame, 0);
+  assert.equal(emitted[0].samples.length, 256);
+
+  // Missing input channel at frame 10128: must flush [10000..10128) immediately
+  sandbox.currentFrame = 10128; proc.process([[]]);
+  assert.equal(emitted.length, 2);
+  assert.equal(emitted[1].startFrame, 10000);
+  assert.equal(emitted[1].samples.length, 128);
+});
+
 
