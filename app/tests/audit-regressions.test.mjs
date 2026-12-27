@@ -160,3 +160,67 @@ test('recording-lock distinguishes all three learning modes', () => {
     releaseRecording('watch');
   }
 });
+
+test('backup restore reloads watch/practice state and clears deleted recordingId blocklist', async () => {
+  const { buildBackup, restoreBackup } = await import('../public/js/lib/backup.js');
+  const { appendAudio, getRecording, resetRecordingCaches } = await import('../public/js/lib/recordings.js');
+  const { encodeWav } = await import('../public/js/lib/pcm.js');
+  const ep = await watch.create({ title: 'Backup Restore Watch' });
+  const recId = ep.recordingId;
+  await appendAudio(recId, { key: `recording-${recId}-0`, blob: encodeWav(new Float32Array(16000)), start: 0, seconds: 1, rate: 1 });
+  await watch.flush();
+  const backup = await buildBackup();
+  assert.ok(backup.audio >= 1);
+  // Delete episode (marks recId in removed set), then restore backup
+  await watch.remove(ep.id);
+  assert.equal(watchState().episodes.some((x) => x.id === ep.id), false);
+  await restoreBackup(backup.blob);
+  resetRecordingCaches();
+  await watch.reload();
+  assert.equal(watchState().episodes.some((x) => x.id === ep.id), true, 'watch episode must reload after backup restore');
+  const restoredRec = await getRecording(recId);
+  assert.equal(restoredRec?.segments?.length, 1, 'segmented recording metadata must survive backup restore');
+  // Appending to the restored recordingId must NOT be blocked by stale removed set
+  await appendAudio(recId, { key: `recording-${recId}-1`, blob: encodeWav(new Float32Array(16000)), start: 1, seconds: 1, rate: 1 });
+  assert.equal((await getRecording(recId)).segments.length, 2);
+  await watch.remove(ep.id);
+});
+
+test('RequestQueue wraps Web Lock AbortError into ApiError(abort)', async () => {
+  const { RequestQueue } = await import('../public/js/lib/request-queue.js');
+  const q = new RequestQueue({
+    locks: {
+      request: async (_name, { signal }) => {
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        throw new DOMException('Aborted while waiting', 'AbortError');
+      },
+    },
+  });
+  const ctl = new AbortController();
+  const err = await q.run('test:bucket', async () => 'ok', { signal: ctl.signal }).catch((e) => e);
+  assert.equal(err.code, 'abort');
+});
+
+test('PCMRecorder pause/resume increments epoch and resets failure flag without leaking stale PCM', async () => {
+  const { PCMRecorder } = await import('../public/js/lib/pcm-recorder.js');
+  const posted = [];
+  const saved = [];
+  const rec = new PCMRecorder({ stream: {}, id: 'r_epoch', elapsed: () => 5, onError: () => {} });
+  rec.node = { port: { postMessage: (m) => posted.push(m), onmessage: null }, disconnect() {} };
+  rec.ctx = { sampleRate: 16000, close: async () => {} };
+  rec.resampler = { feed: (x) => x };
+  rec.blocks = { feed: (x) => saved.push(x.length), flush: () => {}, reset: () => {} };
+  rec.failed = true;
+  rec.pause();
+  const pauseEpoch = rec.epoch;
+  assert.deepEqual(posted.at(-1), { type: 'RESET', epoch: pauseEpoch });
+  rec.resume();
+  assert.equal(rec.failed, false);
+  assert.equal(rec.epoch, pauseEpoch + 1);
+  assert.deepEqual(posted.at(-1), { type: 'RESET', epoch: rec.epoch });
+  // Simulate handler logic: old epoch PCM must be ignored while current epoch is accepted
+  const accept = (data) => data.type === 'PCM' && data.epoch === rec.epoch && rec.active && !rec.paused;
+  assert.equal(accept({ type: 'PCM', epoch: pauseEpoch, samples: new Float32Array(16) }), false);
+  assert.equal(accept({ type: 'PCM', epoch: rec.epoch, samples: new Float32Array(16) }), true);
+});
+

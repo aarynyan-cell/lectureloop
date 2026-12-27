@@ -23,7 +23,7 @@ async function stop(flush = false) {
   flushRequest?.finish();
   if (proc) { proc.port.onmessage = null; proc.onprocessorerror = null; }
   if (flush) { chunker?.flush(); archive?.flush(); await pending; }
-  archive=null;
+  archive=null; lastPlayerAdvanceAt = 0; stalled = false;
   generation++; run = crypto.randomUUID(); chunker = null; player = null;
   stream?.getTracks().forEach((t) => { t.onended = null; t.stop(); });
   source?.disconnect(); proc?.disconnect(); mute?.disconnect();
@@ -58,9 +58,11 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (m.type === 'STOP_CAPTURE') { await stop(!!m.flush); return { ok: true }; }
     if (m.type === 'PLAYER') {
       const p = m.player, now = Date.now();
+      const inactive = !p || p.paused || p.seeking || p.missing;
+      const resumed = !inactive && (!player || player.paused || player.seeking || player.missing);
       const advanced = !player || Math.abs(p.time - player.time) > 0.01;
-      if (advanced) lastPlayerAdvanceAt = now;
-      const nowStalled = !!(p && !p.paused && !p.seeking && !p.missing && lastPlayerAdvanceAt && now - lastPlayerAdvanceAt > 800);
+      if (inactive || resumed || advanced) lastPlayerAdvanceAt = now;
+      const nowStalled = !inactive && !resumed && lastPlayerAdvanceAt > 0 && now - lastPlayerAdvanceAt > 800;
       const discontinuity = !player || p.seeking || p.missing || p.paused !== player.paused || p.rate !== player.rate || nowStalled !== stalled || Math.abs(p.time - player.time) > 1.5 * (p.rate || 1);
       stalled = nowStalled;
       if (discontinuity) { chunker?.flush(); player = p; reset(); } else player = p;

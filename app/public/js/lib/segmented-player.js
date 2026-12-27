@@ -24,7 +24,7 @@ export class SegmentedEngine {
     this.el.pause();this.loading=true;this.segment=null;
     const row=await db.get('audio',seg.key);if(generation!==this.version)return;if(!row?.blob){this.loading=false;this._playing=false;return;}
     if(this.url)URL.revokeObjectURL(this.url);this.url=URL.createObjectURL(row.blob);this.el.src=this.url;
-    if(this.el.readyState<1&&this.el.addEventListener){await new Promise(res=>{let done=false;const fin=()=>{if(!done){done=true;res();}};this.el.addEventListener('loadedmetadata',fin,{once:true});this.el.addEventListener('error',fin,{once:true});setTimeout(fin,200);});}
+    if(this.el.readyState<1&&this.el.addEventListener){await new Promise(res=>{let done=false;const fin=()=>{if(!done){done=true;res();}};this.el.addEventListener('loadedmetadata',fin,{once:true});this.el.addEventListener('error',fin,{once:true});setTimeout(fin,1500);});}
     if(generation!==this.version)return;
     this.segment=seg;this.loading=false;
     this.el.currentTime=targetOffset;this.el.playbackRate=rate;

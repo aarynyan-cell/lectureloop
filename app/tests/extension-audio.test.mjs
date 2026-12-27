@@ -60,3 +60,33 @@ test('archival stream retains silence and sub-second tail separately from speech
  const h=harness();await h.call({type:'START_CAPTURE',streamId:'synthetic'});await h.call({type:'PLAYER',player:{time:20,rate:1.5,paused:false}});h.feed(.37,0,128);await h.call({type:'STOP_CAPTURE',flush:true});
  assert.equal(h.sent.filter(m=>m.type==='AUDIO').length,0);const a=h.sent.filter(m=>m.type==='RECORD_AUDIO');assert.equal(a.length,1);assert.equal(a[0].start,20);assert.equal(a[0].rate,1.5);assert.ok(Math.abs(a[0].seconds-.37)<.01);
 });
+test('pause/resume does not false-trigger buffering stall while actual playback stall pauses capture and resyncs',async()=>{
+ let now=10000;
+ const FakeDate=class extends Date{static now(){return now;}};
+ let listener,processor,Processor,port;const sent=[];
+ const node=()=>({connect(){},disconnect(){}});
+ vm.runInNewContext(workletCode,{Float32Array,AudioWorkletProcessor:class{constructor(){this.port=port;}},registerProcessor:(_,p)=>{Processor=p;}});
+ class AudioWorkletNode{constructor(){this.port={onmessage:null,postMessage:data=>processor.port.onmessage({data})};port={onmessage:null,postMessage:data=>this.port.onmessage?.({data})};processor=new Processor();}connect(){}disconnect(){}}
+ class AudioContext{constructor(){this.sampleRate=48000;this.destination={};this.audioWorklet={addModule:async()=>{}};}createMediaStreamSource(){return node();}createGain(){return {...node(),gain:{value:1}};}async resume(){}async close(){}}
+ const chrome={runtime:{id:'test',getURL:p=>'chrome-extension://test/'+p,sendMessage:async m=>{sent.push(m);return {ok:true};},onMessage:{addListener:fn=>listener=fn}}};
+ vm.runInContext(code,vm.createContext({Date:FakeDate,PCMBlocks,Chunker,StreamingDownsampler,encodeWav,AudioContext,AudioWorkletNode,Uint8Array,Math,crypto,btoa,setTimeout,clearTimeout,chrome,navigator:{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[{stop(){}}]})}}}));
+ const call=m=>new Promise(r=>listener({...m,target:'offscreen'},{},r));
+ const feed=(sec)=>{const f=new Float32Array(128).fill(.15);for(let n=0;n<Math.round(sec*48000/128);n++)processor.process([[f]]);};
+ await call({type:'START_CAPTURE',streamId:'s'});
+ await call({type:'PLAYER',player:{time:10,rate:1,paused:true}});
+ now+=5000; // paused for 5 seconds
+ await call({type:'PLAYER',player:{time:10,rate:1,paused:false}}); // resume at same time -> must NOT stall
+ feed(2);
+ // Now simulate buffering stall: playing=true, time frozen for 1200ms
+ now+=1200;
+ await call({type:'PLAYER',player:{time:10,rate:1,paused:false}});
+ feed(2); // must be ignored while stalled
+ // Recovery at time=12
+ now+=200;
+ await call({type:'PLAYER',player:{time:12,rate:1,paused:false}});
+ feed(2);
+ await call({type:'STOP_CAPTURE',flush:true});
+ const audio=sent.filter(m=>m.type==='AUDIO');
+ assert.equal(audio.length,2,'resumed segment and post-stall segment must both submit, stalled audio dropped');
+ assert.deepEqual(audio.map(a=>a.start),[10,12]);
+});
