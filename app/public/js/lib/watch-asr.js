@@ -15,11 +15,11 @@ export class WatchASR {
     this.ctl.signal.addEventListener('abort',()=>this.requestCtl?.abort(),{once:true});
   }
   add(job) {
-    if (this.ctl.signal.aborted || this.paused) return;
-    if (!job || !Number.isFinite(job.start) || job.start < 0 || !Number.isFinite(job.rate) || job.rate < .25 || job.rate > 3 || !Number.isFinite(job.seconds) || job.seconds <= 0 || job.seconds > 22 || typeof job.data !== 'string' || job.data.length > 1000000) return;
-    if (this.covered(job)) return;
-    if (this.jobs.length >= 12) { this.paused = true; this.onPause('转写积压已达上限，已停止采集。请等待队列处理后从遗漏处继续播放。'); return; }
-    this.jobs.push({ ...job, recognitionMode: this.config().language || 'auto' }); this.status(); this.pump();
+    if (this.ctl.signal.aborted || this.paused) return false;
+    if (!job || !Number.isFinite(job.start) || job.start < 0 || !Number.isFinite(job.rate) || job.rate < .25 || job.rate > 3 || !Number.isFinite(job.seconds) || job.seconds <= 0 || job.seconds > 22 || typeof job.data !== 'string' || job.data.length > 1000000) return false;
+    if (this.covered(job)) return true;
+    if (this.jobs.length >= 12) { this.paused = true; this.lastError='转写积压已达上限，已停止采集。请等待队列处理后从遗漏处继续播放。'; this.onPause(this.lastError); return false; }
+    this.jobs.push({ ...job, recognitionMode: this.config().language || 'auto' }); this.status(); this.pump();return true;
   }
   status(error = '') { this.onStatus({ pending: this.jobs.length, running: this.running, done: this.done, paused: this.paused, language: this.detectedLanguage || '', error }); }
   async pump() {
@@ -56,7 +56,7 @@ export class WatchASR {
         } catch (e) {
           if (this.ctl.signal.aborted) break;
           if(profileVersion!==this.profileVersion){attempt--;continue;}
-          if (e.fatal || attempt === 2 || !['rate', 'server', 'network', 'timeout'].includes(e.code) || e.retryAfter > 60) { this.paused = true; this.onPause(e.message); this.status(e.message); break; }
+          if (e.fatal || attempt === 2 || !['rate', 'server', 'network', 'timeout'].includes(e.code) || e.retryAfter > 60) { this.paused = true; this.lastError = e.message; this.onPause(e.message); this.status(e.message); break; }
           this.status('服务繁忙，稍后重试');
           await this.wait(Math.max(e.retryAfter || 0, 2 ** (attempt + 1)) * 1000, this.ctl.signal).catch(() => {});
         }
@@ -66,7 +66,7 @@ export class WatchASR {
     }
     this.running = false; this.status();this.waiters.splice(0).forEach(resolve=>resolve());
   }
-  resume() { this.paused = false; this.status(); this.pump(); }
+  resume() { this.paused = false; this.lastError = ''; this.status(); this.pump(); }
   setLanguage(mode){this.profileVersion++;this.jobs.forEach(job=>job.recognitionMode=mode);this.detectedLanguage='';this.requestCtl?.abort();this.status();}
   idle(){return this.running?new Promise(resolve=>this.waiters.push(resolve)):Promise.resolve();}
   close() { this.ctl.abort(); this.jobs = [];this.waiters.splice(0).forEach(resolve=>resolve()); }

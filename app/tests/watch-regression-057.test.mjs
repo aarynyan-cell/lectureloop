@@ -48,3 +48,12 @@ test('saved recording retranscription is sequential, resumable and checks cancel
  await new Promise(r=>{entered=r;if(finish)r();});assert.deepEqual(read,['5']);assert.equal(jobs[0].start,60);finish();
  await assert.rejects(task,{name:'AbortError'});assert.deepEqual(progress,[6]);assert.deepEqual(read,['5']);
 });
+
+test('saved retranscription preserves provider errors and never advances a rejected audio job',async()=>{
+ const segments=[{key:'one',start:0,seconds:1,rate:1}],ctl=new AbortController();let progress=0;
+ const args={segments,signal:ctl.signal,readAudio:async()=>({blob:new Blob(['audio'])}),onProgress:()=>progress++};
+ const q=new WatchASR({config:()=>({language:'auto'}),onCues(){},transcribe:async()=>{throw Object.assign(new Error('Groq quota exhausted (429)'),{fatal:true});}});
+ await assert.rejects(reprocessRecording({...args,queue:q}),/Groq quota exhausted \(429\)/);
+ assert.equal(q.lastError,'Groq quota exhausted (429)');assert.equal(progress,0);q.close();
+ await assert.rejects(reprocessRecording({...args,queue:{add:()=>false}}),/无法加入/);assert.equal(progress,0);
+});

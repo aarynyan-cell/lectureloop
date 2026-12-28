@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.8 (Web) / 0.5.4 (Extension)
+
+- Preserve the exact speech-provider error when saved-recording retranscription pauses, instead of replacing it with a generic message.
+- Refuse to advance saved progress when an audio segment cannot enter the speech queue.
+- Production check: an existing French recording completed automatic retranscription with the old subtitles backed up; Chinese translation continued asynchronously.
+
 ## 0.5.7 (Web) / 0.5.4 (Extension)
 
 - Remove English instruction prompts from multilingual speech transcription; language changes cancel stale requests and apply to queued audio.

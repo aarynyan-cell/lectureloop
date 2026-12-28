@@ -8,9 +8,10 @@ export async function reprocessRecording({segments,readAudio,queue,signal,next=0
     const bytes=new Uint8Array(await row.blob.arrayBuffer());let binary='';
     for(let offset=0;offset<bytes.length;offset+=8192)binary+=String.fromCharCode(...bytes.subarray(offset,offset+8192));
     signal.throwIfAborted();
-    queue.add({id:'reprocess-'+s.key,start:s.start,seconds:s.seconds,rate:s.rate||1,data:btoa(binary)});
+    const accepted=queue.add({id:'reprocess-'+s.key,start:s.start,seconds:s.seconds,rate:s.rate||1,data:btoa(binary)});
+    if(accepted===false)throw new Error(queue.lastError||'录音片段无法加入听写队列，进度已保留；请检查片段格式和长度');
     await queue.idle();signal.throwIfAborted();
-    if(queue.paused)throw new Error('听写已暂停，进度已保存；检查听写提示后点“继续重新听写”');
+    if(queue.paused)throw new Error(`${queue.lastError||'听写已暂停'}。进度已保存，处理上述原因后可点“继续重新听写”`);
     await onProgress(i+1,segments.length);
   }
 }
