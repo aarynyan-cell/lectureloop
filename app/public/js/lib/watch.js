@@ -71,7 +71,7 @@ async function subscribeSpeakers(id){stopSpeakerSubscription?.();speakerRecord=n
 function queues({ keepASR = false } = {}) {
   trQueue?.close(); if (!keepASR) asrQueue?.close(); explainCtl?.abort();
   skippedTranslations.clear();
-  emit({ translationStatus: '' });
+  emit({ translationStatus: '', pending: 0 });
   const episodeId = state.episode.id;
   trQueue = new LiveQueue({ batchMs: 1200, maxLines: 4, maxChars: 1000, text: (id) => state.episode?.cues.find((c) => c.id === id)?.text || '',
     onError: (e) => emit({ translationError: e.message, translationStatus: '' }), onChange: (pending) => emit({ pending, ...(!pending ? { translationStatus: '' } : {}) }),
@@ -406,6 +406,9 @@ export const watch = {
     try{
       this.command('pause');queues();
       if(!e.retranscribe)change({transcriptBackup:{cues:e.cues,seen:e.seen,transcribed:e.transcribed||[],imported:e.imported||'',savedAt:Date.now()},cues:[],seen:{},transcribed:[],imported:'',retranscribe:{next:0,total:recording.segments.length}},true);
+      // Resuming replaces the queues; restore translations for already saved
+      // speech too, including a run whose remaining audio is fully covered.
+      if(state.episode.autoTranslate)for(const c of state.episode.cues)if(state.episode.seen[c.id]&&needsWatchTranslation(c,state.episode.target))trQueue.add(c.id);
       emit({reprocessing:true,error:''});await saveProgress();
       await reprocessRecording({segments:recording.segments,readAudio:key=>db.get('audio',key),queue:asrQueue,signal:ctl.signal,next:state.episode.retranscribe.next,onProgress:async(next,total)=>{change({retranscribe:{next,total}},true);await saveProgress();}});
       change({retranscribe:null},true);await saveProgress();toast('重新听写完成，旧字幕仍可恢复');
@@ -416,7 +419,9 @@ export const watch = {
   async restoreTranscript(){
     if(state.capture||state.connected||reprocessCtl)throw new Error('请先结束采集或暂停重新听写');
     const backup=state.episode?.transcriptBackup;if(!backup)return;
-    queues();change({cues:backup.cues,seen:backup.seen,transcribed:backup.transcribed,imported:backup.imported,retranscribe:null},true);await this.flush();toast('已恢复重新听写前的字幕');
+    queues();change({cues:backup.cues,seen:backup.seen,transcribed:backup.transcribed,imported:backup.imported,retranscribe:null},true);
+    if(state.episode.autoTranslate)for(const c of state.episode.cues)if(state.episode.seen[c.id]&&needsWatchTranslation(c,state.episode.target))trQueue.add(c.id);
+    await this.flush();toast('已恢复重新听写前的字幕');
   },
   async explain(c) {
     const e = state.episode;

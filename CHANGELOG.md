@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.9 (Web) / 0.5.4 (Extension)
+
+- Restore pending translations for saved speech after resuming retranscription or restoring a subtitle backup.
+- Reset the displayed pending count when queues are replaced so it cannot report work that is no longer queued.
+- Add controller coverage for resuming already-transcribed audio with untranslated saved cues.
+
 ## 0.5.8 (Web) / 0.5.4 (Extension)
 
 - Preserve the exact speech-provider error when saved-recording retranscription pauses, instead of replacing it with a generic message.

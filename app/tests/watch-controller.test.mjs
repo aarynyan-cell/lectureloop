@@ -156,3 +156,19 @@ test('overlay word saving rejects unseen or unrelated text and persists valid ph
  const saved=(await db.get('kv','watch:episode:'+watchState().episode.id)).value.wordFavorites[0];
  assert.equal(saved.text,'les amis');assert.equal(saved.gloss,'朋友们');assert.equal(saved.quote,cue.text);
 });
+
+test('resuming covered retranscription restores untranslated saved cues instead of leaving a stale queue count',async()=>{
+ const {byok}=await import('../public/js/lib/byok.js');
+ const {appendAudio,pauseSpeakers}=await import('../public/js/lib/recordings.js');
+ const {encodeWav}=await import('../public/js/lib/pcm.js');
+ const get=byok.get;byok.get=()=>({key:'fixture-only'});
+ try{
+  const e=await watch.create({title:'Resume translation queue fixture'});watch.update({autoTranslate:false});
+  await pauseSpeakers(e.recordingId);await appendAudio(e.recordingId,{key:'covered-fr',blob:encodeWav(new Float32Array(16000)),start:0,seconds:1});
+  watch.update({cues:[{id:'fr',start:0,end:1,text:'Bonjour.',language:'fr',source:'asr'}],seen:{fr:true},transcribed:[[0,1]],retranscribe:{next:0,total:1}});
+  watch.update({autoTranslate:true});assert.equal(watchState().pending,1);
+  await watch.retranscribeSaved();assert.equal(watchState().episode.retranscribe,null);
+  assert.equal(watchState().pending,1,'existing untranslated speech is re-added to the new queue');
+  watch.update({autoTranslate:false});assert.equal(watchState().pending,0,'closed queues cannot leave a phantom pending count');
+ }finally{watch.update({autoTranslate:false});byok.get=get;}
+});
