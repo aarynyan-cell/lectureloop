@@ -2,6 +2,7 @@
 <header><span class="mark">↻</span><div><strong>LectureLoop</strong><small>看剧学语言</small></div></header>
 <p>先播放这个视频，再点“开始学习”。字幕页会自动打开。</p>
 <label class="check"><input type="checkbox" id="audio" checked>实时听写视频声音</label>
+<label>视频说什么语言<select id="language"><option value="auto">自动识别（英语 / 法语）</option><option value="fr">法语</option><option value="en">英语</option><option value="en-fr">英语（法语口音）</option></select></label>
 <p class="hint">声音分段交给你配置的 Groq 识别；中文翻译使用你选择的文字模型。已有字幕文件时，可取消听写后导入。</p>
 <button id="connect">开始学习</button>
 <details><summary>网页位置与连接选项</summary><label>字幕页打开在<select id="app"><option value="https://lt.multape.workers.dev/">在线网页（推荐）</option><option value="http://127.0.0.1:8787/">本机启动的网页 · 8787</option></select></label><p class="hint">在线网页也可连接本机 Ollama；这里选择的是网页位置。</p><button id="stop" class="secondary">结束学习并停止采集</button></details><p id="status" role="status"></p>

@@ -1,5 +1,5 @@
 {
-  "version": "0.5.6",
+  "version": "0.5.7",
   "features": [
     "quota-queue",
     "resumable-long-lessons",
@@ -17,6 +17,10 @@
     "series-tape-library",
     "mode-scoped-library-search",
     "pinned-current-sentence",
-    "contextual-word-cards"
+    "contextual-word-cards",
+    "french-asr-correction",
+    "video-word-favorites",
+    "transparent-caption-overlay",
+    "resumable-watch-retranscription"
   ]
 }

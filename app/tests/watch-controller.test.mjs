@@ -103,3 +103,56 @@ test('disconnect drains the final archive message even if the bridge closes befo
   await watch.remove(e.id);
  }finally{globalThis.chrome=originalChrome;globalThis.Audio=originalAudio;}
 });
+
+test('saved French retranscription pauses, resumes, preserves favorites/audio and restores its subtitle backup',async()=>{
+ const {byok}=await import('../public/js/lib/byok.js');
+ const {appendAudio,pauseSpeakers,getRecording}=await import('../public/js/lib/recordings.js');
+ const {encodeWav}=await import('../public/js/lib/pcm.js');
+ const {recordingOwner}=await import('../public/js/lib/recording-lock.js');
+ const get=byok.get,fetch=globalThis.fetch;
+ let calls=0,secondStarted;
+ const second=new Promise(r=>secondStarted=r);
+ byok.get=()=>({key:'fixture-only'});
+ globalThis.fetch=async(url,init)=>{
+  assert.match(url,/\/audio\/transcriptions$/);assert.equal(init.body.has('prompt'),false);assert.equal(init.body.has('language'),false);
+  calls++;
+  if(calls===2){secondStarted();return new Promise((resolve,reject)=>init.signal.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true}));}
+  return new Response(JSON.stringify({language:'french',text:'Bonjour.',words:[{word:'Bonjour.',start:0,end:.8}]}));
+ };
+ try{
+  const e=await watch.create({title:'French correction fixture'});watch.update({autoTranslate:false});
+  const old={id:'old',start:0,end:1,text:'Wrong English',tr:{zh:'旧译文'}};
+  watch.update({cues:[old],seen:{old:true},imported:'old.srt'});watch.favorite(old);await watch.saveWord('Wrong',old,'原收藏');
+  await pauseSpeakers(e.recordingId);
+  const blob=encodeWav(new Float32Array(16000).fill(.1));
+  for(let i=0;i<2;i++)await appendAudio(e.recordingId,{key:'saved-french-'+i,blob,start:i,seconds:1});
+  const task=watch.retranscribeSaved();await second;
+  assert.equal(recordingOwner(),'watch');
+  await assert.rejects(watch.import(file(source)),/暂停重新听写/);
+  await assert.rejects(watch.create(),/暂停重新听写/);
+  watch.pauseRetranscribe();await task;
+  assert.equal(watchState().episode.retranscribe.next,1);assert.equal(recordingOwner(),null);
+  assert.equal(watchState().episode.transcriptBackup.cues[0].text,'Wrong English');
+  await watch.retranscribeSaved();
+  assert.equal(calls,3);assert.equal(watchState().episode.retranscribe,null);
+  assert.deepEqual(watchState().episode.cues.map(c=>c.language),['fr','fr']);
+  assert.equal(watchState().episode.favorites[0].text,'Wrong English');assert.equal(watchState().episode.wordFavorites[0].gloss,'原收藏');
+  await watch.restoreTranscript();assert.deepEqual(watchState().episode.cues,[old]);assert.equal(watchState().episode.imported,'old.srt');
+  assert.equal((await getRecording(e.recordingId)).segments.length,2);assert.ok((await db.get('audio','saved-french-0')).blob.size);
+  await watch.flush();assert.equal((await db.get('kv','watch:episode:'+e.id)).value.cues[0].text,'Wrong English');
+ }finally{watch.pauseRetranscribe();byok.get=get;globalThis.fetch=fetch;}
+});
+
+test('overlay word saving rejects unseen or unrelated text and persists valid phrases',async()=>{
+ await watch.create({title:'Overlay storage fixture'});watch.update({autoTranslate:false});
+ const cue={id:'phrase',start:0,end:2,text:'Bonjour les amis.',language:'fr'};
+ watch.update({cues:[cue],seen:{}});
+ await watch.overlayAction({type:'FAVORITE_WORD',cueId:cue.id,word:'les amis',gloss:'朋友们'});
+ assert.equal(watchState().episode.wordFavorites,undefined);
+ watch.update({seen:{phrase:true}});
+ await watch.overlayAction({type:'FAVORITE_WORD',cueId:cue.id,word:'unrelated',gloss:'无关'});
+ assert.equal(watchState().episode.wordFavorites,undefined);
+ await watch.overlayAction({type:'FAVORITE_WORD',cueId:cue.id,word:'les amis',gloss:'朋友们'});
+ const saved=(await db.get('kv','watch:episode:'+watchState().episode.id)).value.wordFavorites[0];
+ assert.equal(saved.text,'les amis');assert.equal(saved.gloss,'朋友们');assert.equal(saved.quote,cue.text);
+});

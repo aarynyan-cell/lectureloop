@@ -44,7 +44,7 @@ async function connect(m) {
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
   const info = await chrome.tabs.sendMessage(tab.id, { type: 'PROBE' }, { frameId: 0 });
   if (!info?.video) throw new Error('没有找到 HTML5 视频。请先开始播放；嵌入式播放器请在其原网站打开。');
-  session = { sourceTab: tab.id, app: m.app, token: crypto.randomUUID(), url: info.url, title: info.title, capture: false };
+  session = { sourceTab: tab.id, app: m.app, token: crypto.randomUUID(), url: info.url, title: info.title, language:['auto','en','fr','en-fr'].includes(m.language)?m.language:'auto', capture: false };
   waitingForWorkspace = true;
   try {
     // Obtain stream ID before activating another tab: Chrome requires the user's source-tab gesture.
@@ -77,6 +77,11 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         session.player = m; send(m); await offscreen({ type: 'PLAYER', player: m });
       }
       if (m.type === 'FAVORITE') send({ type: 'FAVORITE', cueId: typeof m.cueId === 'string' ? m.cueId.slice(0, 200) : '' });
+      if (m.type === 'OVERLAY_SETTINGS' && m.settings && typeof m.settings === 'object') {
+        const settings={};for(const key of ['captionOpacity','captionDisplay','language','target'])if(key in m.settings)settings[key]=m.settings[key];
+        send({type:'OVERLAY_SETTINGS',settings});
+      }
+      if(['LOOKUP_WORD','FAVORITE_WORD'].includes(m.type))send({type:m.type,cueId:String(m.cueId||'').slice(0,200),requestId:String(m.requestId||'').slice(0,100),word:String(m.word||'').slice(0,80),gloss:String(m.gloss||'').slice(0,2000)});
       if (m.type === 'PLAYER_ERROR') send({ type: 'ERROR', error: String(m.error || '').slice(0, 300) });
     }
     if (sender.url === chrome.runtime.getURL('offscreen.html') && session) {
@@ -104,7 +109,7 @@ chrome.runtime.onConnectExternal.addListener((p) => {
       if (m.type !== 'HELLO' || !session || p.sender?.tab?.id !== session.appTab || new URL(p.sender.url).origin !== new URL(session.app).origin || m.session !== session.token) { p.disconnect(); return; }
       clearTimeout(timer); authorized = true; if (port && port !== p) port.disconnect(); port = p;
       await source({ type: 'ATTACH' });
-      send({ type: 'CONNECTED', title: session.title, url: session.url, capture: session.capture });
+      send({ type: 'CONNECTED', title: session.title, url: session.url, language:session.language, capture: session.capture });
       if (session.player) send(session.player);
       waitingForWorkspace = false;
       for (const audio of startupAudio) {if(audio.type==='RECORD_AUDIO')recordingAcks.add(audio.id);send(audio);}
@@ -119,6 +124,7 @@ chrome.runtime.onConnectExternal.addListener((p) => {
       catch { send({ type: 'ERROR', error: '播放器未收到操作，请回到视频页通过扩展重新连接。' }); }
     }
     if (m.type === 'CAPTIONS' && Array.isArray(m.cues) && m.cues.length <= 15000) await source(m);
+    if (m.type === 'OVERLAY_RESULT') await source({type:m.type,requestId:String(m.requestId||'').slice(0,100),gloss:typeof m.gloss==='string'?m.gloss.slice(0,2000):undefined,error:String(m.error||'').slice(0,300),saved:!!m.saved});
     if (m.type === 'STOP_CAPTURE') { await offscreen({ ...m, flush: true }); if (!session) return; session.capture = false; await save(); send({ type: 'CAPTURE_STOPPED' }); await chrome.action.setBadgeText({ text: 'ON' }); }
     if (m.type === 'DISCONNECT') await stop();
   });

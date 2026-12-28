@@ -14,6 +14,9 @@ import { aiWatch } from './api.js';
 import { LiveQueue } from './live-queue.js';
 import { WatchASR } from './watch-asr.js';
 import { needsWatchTranslation } from './watch-translation.js';
+import { lookupGloss } from './gloss.js';
+import { OVERLAY_DEFAULTS, overlaySettings, captionWindow, overlayWord } from './watch-overlay.js';
+import { reprocessRecording } from './watch-reprocess.js';
 import { parseSubtitles, activeCues, mediaStart, mediaEnd, safeContext, mergeTimedCues, cleanText, mergeRanges, rangeCovered } from './watch-core.js';
 const KEY = 'watch:episode:';
 let state = { loaded: false, episodes: [], episode: null, connected: false, disconnecting: false, capture: false, captureInfo: null, liveSince: 0, player: { time: 0, duration: 0, paused: true, rate: 1 }, error: '', saveError: '', translationError: '', translationStatus: '', pending: 0, asr: {}, explaining: null };
@@ -25,6 +28,8 @@ let port, trQueue, asrQueue, explainCtl, persistTimer, persistChain = Promise.re
 let archiveWrites=Promise.resolve(), speakerRecord=null, stopSpeakerSubscription=null;
 let replay = null, lastLocalTime = 0;
 let needsSave = false, localPlayer=null, micSession=null, micTimer=null;
+let captionCenter = -Infinity, lastPlayerEmit = 0, overlayLookup;
+let reprocessCtl, asrGeneration = 0;
 const revisions = new Map(), conflicts = new Set(), skippedTranslations = new Set();
 const send = (m) => { try { port?.postMessage(m); } catch { emit({ connected: false, error: '扩展连接已断开，请重新连接' }); } };
 function persist(immediate = false) {
@@ -55,9 +60,12 @@ function persist(immediate = false) {
 }
 function change(p, immediate = false) { if (!state.episode) return; needsSave = true; emit({ episode: { ...state.episode, ...p } }); persist(immediate); }
 function captions() {
-  const e = state.episode; if (!e) return;
+  const e = state.episode; if (!e || !port) return;
+  captionCenter = state.player.time;
+  const visible = captionWindow(e.cues, captionCenter, c=>mediaStart(c,e), c=>mediaEnd(c,e));
+  const favorites = new Set(e.favorites.map(c=>c.id));
   // Only the user's selected video tab receives subtitle text; keys and AI prompts never leave the workspace via this bridge.
-  send({ type: 'CAPTIONS', autoPause: e.autoPause, blind: e.blind, live: !!(state.capture || state.asr.pending || state.asr.running), since: state.liveSince, cues: e.cues.map((c) => ({ id: c.id, start: mediaStart(c, e), end: mediaEnd(c, e), source: c.source, text: c.text, speaker: Math.abs(mediaStart(c,e)-state.player.time)<65?cueSpeakers(speakerRecord,{...c,start:mediaStart(c,e),end:mediaEnd(c,e)}).map(id=>speakerRecord?.profiles.find(p=>p.id===id)?.name||id).join(' / '):'', translation: c.tr?.[e.target] || '' })) });
+  send({ type: 'CAPTIONS', ...OVERLAY_DEFAULTS, ...overlaySettings(e), autoPause: e.autoPause, blind: e.blind, live: !!(state.capture || state.asr.pending || state.asr.running), since: state.liveSince, cues: visible.map((c) => ({ id: c.id, start: mediaStart(c, e), end: mediaEnd(c, e), source: c.source, language:c.language, text: c.text, favorite:favorites.has(c.id), speaker:cueSpeakers(speakerRecord,{...c,start:mediaStart(c,e),end:mediaEnd(c,e)}).map(id=>speakerRecord?.profiles.find(p=>p.id===id)?.name||id).join(' / '), translation: c.tr?.[e.target] || '' })) });
 }
 async function subscribeSpeakers(id){stopSpeakerSubscription?.();speakerRecord=null;if(!id)return;stopSpeakerSubscription=subscribeRecording(id,r=>{speakerRecord=r;localPlayer?.updateRecording(r);captions();});speakerRecord=await getRecording(id);}
 function queues({ keepASR = false } = {}) {
@@ -70,7 +78,8 @@ function queues({ keepASR = false } = {}) {
     process: async (ids, signal) => {
       const e = state.episode; if (e?.id !== episodeId) return;
       const selected = ids.map((id) => e.cues.find((c) => c.id === id)).filter((c) => c && e.seen[c.id] && !skippedTranslations.has(c.id) && needsWatchTranslation(c, e.target));
-      const source = e.language === 'en-fr' ? 'en' : e.language;
+      const languages = new Set(selected.map(c=>c.language).filter(Boolean));
+      const source = languages.size === 1 ? [...languages][0] : e.language === 'en-fr' ? 'en' : e.language;
       if (!selected.length || e.target === source) return;
       const items = selected.map((c, i) => ({ i, t: c.text }));
       // Context precedes the earliest item; no title, URL, full script, or skipped scenes.
@@ -92,11 +101,12 @@ function queues({ keepASR = false } = {}) {
     },
   });
   if (keepASR) return;
+  const generation = ++asrGeneration;
   asrQueue = new WatchASR({ config: () => ({ key: byok.get('groq')?.key, model: getState().settings.whisperModel, language: state.episode.language }),
     covered: (j) => rangeCovered(state.episode?.transcribed || [], j.start, j.start + j.seconds * j.rate),
-    onPause: (error) => { send({ type: 'STOP_CAPTURE' }); emit({ capture: false, error: `音频转写已暂停：${error}。未完成的段落保留，可重试；继续采集需在扩展中重新开启。` }); },
-    onStatus: (asr) => { emit({ asr }); captions(); }, onCues: async (cues, job) => {
-      if (state.episode?.id !== episodeId) return;
+    onPause: (error) => { if(generation!==asrGeneration)return; send({ type: 'STOP_CAPTURE' }); emit({ capture: false, error: `音频转写已暂停：${error}。未完成的段落保留，可重试；继续采集需在扩展中重新开启。` }); },
+    onStatus: (asr) => { if(generation!==asrGeneration)return; emit({ asr }); captions(); }, onCues: async (cues, job) => {
+      if (generation!==asrGeneration || state.episode?.id !== episodeId) return;
       const e = state.episode, merged = mergeTimedCues(e.cues, cues);
       const prevIds = new Set(e.cues.map((c) => c.id));
       const added = merged.filter((c) => !prevIds.has(c.id));
@@ -128,6 +138,7 @@ export const watch = {
     await this.select(e, { fresh: true }); return state.episode;
   },
   async select(e, { fresh = false, allowConnected = false } = {}) {
+    if(reprocessCtl)throw new Error('请先暂停重新听写');
     if(micSession)throw new Error('请先结束录制');
     if(!allowConnected&&state.connected&&(state.capture||state.disconnecting))throw new Error('请先结束当前视频采集，再切换素材');
     replay=null; lastLocalTime=0; emit({replayCueId:null});
@@ -189,6 +200,7 @@ export const watch = {
           try {
             const e = state.episodes.find((x) => x.url === m.url);
             if (e) await this.select(e); else await this.create({ title: m.title, url: m.url });
+            if(['auto','en','fr','en-fr'].includes(m.language))this.update({language:m.language});
           } catch (err) {
             try { p.disconnect(); } catch {}
             if (port === p) port = null;
@@ -210,6 +222,8 @@ export const watch = {
         if (m.type === 'ERROR') emit({ error: m.error });
         if (m.type === 'DISCONNECTED') await finishConnection();
         if (m.type === 'FAVORITE' && state.episode) { const c = m.cueId ? state.episode.cues.find(c => c.id === m.cueId && state.episode.seen[c.id]) : activeCues(state.episode, state.player.time)[0]; if (c) this.favorite(c); }
+        if (m.type === 'OVERLAY_SETTINGS' && state.episode) this.update(overlaySettings(m.settings));
+        if (['LOOKUP_WORD','FAVORITE_WORD'].includes(m.type) && state.episode) void this.overlayAction(m);
       }).catch((e) => emit({ error: e.message })); });
       p.onDisconnect.addListener(() => {
         const error = chrome.runtime.lastError?.message;
@@ -222,6 +236,10 @@ export const watch = {
   },
   player(p) {
     if (!Number.isFinite(p.time) || p.time < 0) return;
+    if (p.advertising) { if (!state.player.advertising) emit({player:{...state.player,paused:true,advertising:true}}); return; }
+    const now = performance.now(), old = state.player;
+    if (!replay && now-lastPlayerEmit<80 && Math.abs(p.time-old.time)<.08 && p.paused===old.paused && p.rate===old.rate && p.seeking===old.seeking && p.duration===old.duration && !p.native?.length && !old.advertising) return;
+    lastPlayerEmit=now;
     const review = replayTick(replay, p); p = review.player;
     if(review.clear){replay=null;emit({replayCueId:null});}
     if(review.seek != null){if(state.connected)send({type:'COMMAND',command:'seek',value:review.seek});else localPlayer?.seek(review.seek);}
@@ -232,23 +250,32 @@ export const watch = {
       p = { ...p, paused: true };
     }
     if (!state.connected) lastLocalTime = p.time;
-    if (!e.imported && Array.isArray(p.native) && p.native.length) {
-      const incoming = p.native.map((c) => ({ ...c, text: cleanText(c.text), id: `n-${c.start}-${c.end}`, source: 'native' }));
+    if (!e.imported && !state.capture && !state.asr.running && !state.asr.pending && Array.isArray(p.native) && p.native.length) {
+      const source = e.language === 'en-fr' ? 'en' : e.language;
+      const incoming = p.native.filter(c=>source==='auto'||c.language?.split('-')[0]===source).map((c) => ({ ...c, text: cleanText(c.text), id: `n-${c.start}-${c.end}`, source: 'native' }));
       cues = mergeTimedCues(cues, incoming);
     }
-    const seen = { ...e.seen }, active = activeCues({ ...e, cues }, p.time);
+    let seen = e.seen; const active = activeCues({ ...e, cues }, p.time);
     let dirty = cues.length !== e.cues.length;
     const unplayedOrigin = p.paused && !p.seeking && p.time === 0 && !Object.keys(e.seen).length;
     if (!unplayedOrigin) {
-      for (const c of active) { if (!seen[c.id]) dirty = true; seen[c.id] = true; if (e.autoTranslate && needsWatchTranslation(c, e.target)) trQueue?.add(c.id); }
+      for (const c of active) { if (!seen[c.id]) {dirty=true;if(seen===e.seen)seen={...seen};seen[c.id]=true;} if (e.autoTranslate && needsWatchTranslation(c, e.target)) trQueue?.add(c.id); }
     }
     const jumped = p.seeking || p.time < state.player.time - .5 || Math.abs(p.time - state.player.time) > 3 * (p.rate || 1);
     if (dirty || p.time !== e.position || p.duration !== e.duration) needsSave = true;
     emit({ player: p, ...(jumped ? { liveSince: p.time } : {}), episode: { ...e, cues, seen, position: p.time, duration: p.duration }, ...(p.missing ? { error: '没有找到播放器，请回到视频页重新连接' } : {}) });
     if (Date.now() - lastPersist > 5000) persist(true); else if (dirty) persist();
-    if (jumped || cues.length !== e.cues.length) captions();
+    if (jumped || cues !== e.cues || Math.abs(p.time-captionCenter)>30) captions();
   },
-  update(p) { change(p); if ('target' in p || 'autoTranslate' in p || 'language' in p) { queues({ keepASR: true }); emit({ pending: 0, translationError: '' }); } if (state.episode.autoTranslate) { for (const c of state.episode.cues) if (state.episode.seen[c.id] && needsWatchTranslation(c, state.episode.target)) trQueue.add(c.id); } captions(); },
+  update(p) {
+    change(p);
+    if('language' in p)asrQueue?.setLanguage(p.language);
+    if ('target' in p || 'autoTranslate' in p || 'language' in p) {
+      queues({ keepASR: true }); emit({ pending: 0, translationError: '' });
+      if (state.episode.autoTranslate) for (const c of state.episode.cues) if (state.episode.seen[c.id] && needsWatchTranslation(c, state.episode.target)) trQueue.add(c.id);
+    }
+    captions();
+  },
   command(command, args = {}) {
     if(command==='play'||command==='seek'){replay=null;emit({replayCueId:null});}
     if(state.connected){send({type:'COMMAND',command,...args,...(command==='seek'?{value:args.time??args.value??0}:{})});return;}
@@ -306,6 +333,7 @@ export const watch = {
   },
   async prepareSpeakers(){const e=state.episode;if(!e?.audioKey)return;const audio=await db.get('audio',e.audioKey);if(audio?.blob)await importRecordingFile(e.recordingId,audio.blob);},
   async attachAudio(file){
+    if(reprocessCtl)throw new Error('请先暂停重新听写');
     if(state.capture||micSession)throw new Error('请先结束录制');
     if(!state.episode)await this.create({title:file.name.replace(/\.[^.]+$/,'')});
     const oldRecordingId=state.episode.recordingId;
@@ -314,6 +342,7 @@ export const watch = {
     if(!state.connected)await this.prepareLocal();void importRecordingFile(recordingId,file).then(()=>{if(!state.connected&&state.episode?.recordingId===recordingId)this.prepareLocal();}).catch(error=>emit({error:'音频已保存，可本地播放。说话人分析待启动本地服务：'+error.message}));
   },
   async import(file, translation = false) {
+    if(reprocessCtl)throw new Error('请先暂停重新听写');
     if (file.size > 8 * 1024 * 1024) throw new Error('字幕文件超过 8 MB');
     const cues = parseSubtitles(await file.text());
     if (!state.episode) await this.create({ title: file.name.replace(/\.[^.]+$/, '') });
@@ -340,12 +369,54 @@ export const watch = {
     const e = state.episode, found = e.favorites.find((x) => x.id === c.id);
     change({ favorites: found ? e.favorites.filter((x) => x.id !== c.id) : [...e.favorites, { ...structuredClone(c), savedAt: Date.now() }] }, true);
     toast(found ? '已取消收藏' : '已收藏台词');
+    captions();
+  },
+  async overlayAction(m) {
+    const e=state.episode, connection=port;
+    const reply=p=>{if(state.episode?.id===e?.id&&port===connection)send({type:'OVERLAY_RESULT',requestId:m.requestId,...p});};
+    try {
+      const cue=e?.cues.find(c=>c.id===m.cueId&&e.seen[c.id]);
+      if(!cue)throw new Error('请先播放到这句字幕');
+      const word=overlayWord(cue,m.word);
+      if(m.type==='FAVORITE_WORD') {
+        await this.saveWord(word,cue,String(m.gloss||'').slice(0,2000));reply({saved:true});return;
+      }
+      overlayLookup?.abort();overlayLookup=new AbortController();const ctl=overlayLookup;
+      const saved=e.wordFavorites?.find(w=>w.text===word);
+      if(saved?.gloss){reply({gloss:saved.gloss,saved:true});return;}
+      const r=await lookupGloss(word,{source:cue.language||(e.language==='en-fr'?'en':e.language),context:[cue.text],signal:ctl.signal,wordCard:true});
+      if(!ctl.signal.aborted)reply({gloss:r.gloss||'',error:r.err||'',saved:!!saved});
+    }catch(error){reply({error:error.message});}
   },
   async saveWord(word, cue, gloss) {
     const e = state.episode, item = wordFavorite(word, cue, gloss);
     if (!e?.seen[cue.id]) throw new Error('请先播放到这句台词');
     change({ wordFavorites: upsertWord(e.wordFavorites, item) }, true);
     await this.flush(); if (state.saveError) throw new Error(state.saveError);
+  },
+  async retranscribeSaved(){
+    if(state.capture||state.connected||micSession||reprocessCtl)throw new Error('请先结束采集并断开原视频');
+    if(!byok.get('groq')?.key)throw new Error('请先配置 Groq 听写密钥');
+    const e=state.episode,recording=await getRecording(e?.recordingId);
+    if(!recording?.segments.length)throw new Error('没有已保存的分段录音');
+    if(state.episode?.id!==e.id||reprocessCtl||state.capture||state.connected)throw new Error('素材状态已变化，请重试');
+    claimRecording('watch');
+    const ctl=new AbortController();reprocessCtl=ctl;
+    const saveProgress=async()=>{await this.flush();if(state.saveError)throw new Error(state.saveError);};
+    try{
+      this.command('pause');queues();
+      if(!e.retranscribe)change({transcriptBackup:{cues:e.cues,seen:e.seen,transcribed:e.transcribed||[],imported:e.imported||'',savedAt:Date.now()},cues:[],seen:{},transcribed:[],imported:'',retranscribe:{next:0,total:recording.segments.length}},true);
+      emit({reprocessing:true,error:''});await saveProgress();
+      await reprocessRecording({segments:recording.segments,readAudio:key=>db.get('audio',key),queue:asrQueue,signal:ctl.signal,next:state.episode.retranscribe.next,onProgress:async(next,total)=>{change({retranscribe:{next,total}},true);await saveProgress();}});
+      change({retranscribe:null},true);await saveProgress();toast('重新听写完成，旧字幕仍可恢复');
+    }catch(error){if(!ctl.signal.aborted)emit({error:error.message});}
+    finally{if(reprocessCtl===ctl)reprocessCtl=null;releaseRecording('watch');emit({reprocessing:false});}
+  },
+  pauseRetranscribe(){if(!reprocessCtl)return;reprocessCtl.abort();asrGeneration++;asrQueue?.close();emit({asr:{}});},
+  async restoreTranscript(){
+    if(state.capture||state.connected||reprocessCtl)throw new Error('请先结束采集或暂停重新听写');
+    const backup=state.episode?.transcriptBackup;if(!backup)return;
+    queues();change({cues:backup.cues,seen:backup.seen,transcribed:backup.transcribed,imported:backup.imported,retranscribe:null},true);await this.flush();toast('已恢复重新听写前的字幕');
   },
   async explain(c) {
     const e = state.episode;
@@ -382,6 +453,7 @@ export const watch = {
     this.prepareLocal().catch(e=>emit({error:e.message}));
   },
   async remove(id) {
+    if(reprocessCtl&&state.episode?.id===id)throw new Error('请先暂停重新听写，再删除素材');
     if (state.episode?.id === id) {
       if (micSession) await this.stopMic().catch(() => {});
       asrQueue?.close();

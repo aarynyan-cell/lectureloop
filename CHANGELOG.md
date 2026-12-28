@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.7 (Web) / 0.5.4 (Extension)
+
+- Remove English instruction prompts from multilingual speech transcription; language changes cancel stale requests and apply to queued audio.
+- Avoid duplicate translation work, memoize transcript rows and send only a nearby subtitle window to the video.
+- Add transparent/semitransparent subtitle backgrounds, original/translated/bilingual display, source/target language selection, and sentence/word/phrase favorites on the original video.
+- Pause capture during detected YouTube ads and avoid mixing native captions into active speech transcription.
+- Re-transcribe saved recording segments with pause/resume and a restorable subtitle backup, retaining audio and favorites.
+- Validation and limits: [review report](docs/REVIEW-0.5.7.md).
+
 ## 0.5.6 (Web) / 0.5.3 (Extension)
 
 - Timestamp PCM batches in the audio worklet so delayed main-thread delivery cannot move already-captured audio into the future.

@@ -53,11 +53,12 @@ const job = { id: 'j1', data: btoa('audio'), start: 30, seconds: 10, rate: 1.5 }
 const waitIdle = async (q) => { for (let i = 0; i < 100 && q.running; i++) await new Promise((r) => setTimeout(r, 1)); };
 test('watch recognition profiles leave auto detection open and treat French-accented English as English', () => {
   assert.equal(recognitionProfile().language, '');
-  assert.match(recognitionProfile().prompt, /Detect the spoken language; do not translate/);
+  assert.equal(recognitionProfile().prompt, '');
   assert.equal(recognitionProfile('fr').language, 'fr');
   assert.equal(recognitionProfile('en').language, 'en');
   assert.equal(recognitionProfile('en-fr').language, 'en');
-  assert.match(recognitionProfile('en-fr').prompt, /English with a French accent/);
+  assert.equal(recognitionProfile('en-fr').prompt, '');
+  assert.equal(recognitionProfile('fr').prompt, '');
 });
 test('queued speech keeps its language profile while later audio uses the new selection', async () => {
   let language = 'auto', release;
@@ -72,7 +73,7 @@ test('queued speech keeps its language profile while later audio uses the new se
   language = 'fr';
   release(result('fr', 'Bonjour.')); await waitIdle(q);
   assert.deepEqual(requests.map(r => r.language), ['', 'en']);
-  assert.match(requests[1].prompt, /French accent/);
+  assert.equal(requests[1].prompt, '');
   assert.deepEqual(outputs.map(c => c[0].language), ['fr', 'en']);
   assert.ok(statuses.some(s => s.language === 'fr'));
   assert.equal(statuses.at(-1).language, 'en');

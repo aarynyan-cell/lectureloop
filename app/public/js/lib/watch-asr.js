@@ -3,13 +3,16 @@ import { transcribeAudio, filterHallucinations, joinWords } from './whisper.js';
 import { delay } from './request-queue.js';
 export function recognitionProfile(mode = 'auto') {
   const language = mode === 'auto' ? '' : mode === 'en-fr' ? 'en' : mode;
-  const hint = mode === 'en-fr' ? 'The speaker is speaking English with a French accent. Transcribe the English words, not phonetic spellings or a French translation.' : mode === 'fr' ? 'The speaker is speaking French. Preserve French accents and spoken contractions.' : mode === 'auto' ? 'Speech may be English, French, or English spoken with a French accent. Detect the spoken language; do not translate it.' : 'The speaker is speaking English.';
-  return { language, prompt: `${hint} Preserve natural dialogue, contractions and slang. Do not invent speech during silence.` };
+  // Whisper's prompt is a transcript prefix, not an instruction/system message.
+  // English instructions biased French speech into English and leaked into silence.
+  // Let the multilingual transcriptions endpoint detect speech without priming it.
+  return { language, prompt: '' };
 }
 export class WatchASR {
   constructor({ config, covered = () => false, onCues, onStatus = () => {}, onPause = () => {}, transcribe = transcribeAudio, wait = delay }) {
     Object.assign(this, { config, covered, onCues, onStatus, onPause, transcribe, wait });
-    this.jobs = []; this.running = false; this.paused = false; this.ctl = new AbortController(); this.done = 0;
+    this.jobs = []; this.running = false; this.paused = false; this.ctl = new AbortController(); this.done = 0;this.profileVersion=0;this.waiters=[];
+    this.ctl.signal.addEventListener('abort',()=>this.requestCtl?.abort(),{once:true});
   }
   add(job) {
     if (this.ctl.signal.aborted || this.paused) return;
@@ -27,11 +30,14 @@ export class WatchASR {
       if (this.covered(job)) { this.jobs.shift(); continue; }
       let ok = false;
       for (let attempt = 0; attempt < 3 && !this.ctl.signal.aborted; attempt++) {
+        const profileVersion=this.profileVersion;
         try {
           const bytes = Uint8Array.from(atob(job.data), (c) => c.charCodeAt(0));
           const profile = recognitionProfile(job.recognitionMode);
-          const result = await this.transcribe({ ...this.config(), ...profile, blob: new Blob([bytes], { type: 'audio/wav' }), signal: this.ctl.signal });
+          this.requestCtl=new AbortController();
+          const result = await this.transcribe({ ...this.config(), ...profile, blob: new Blob([bytes], { type: 'audio/wav' }), signal: this.requestCtl.signal });
           if (this.ctl.signal.aborted) break;
+          if(profileVersion!==this.profileVersion){attempt--;continue;}
           const { words } = filterHallucinations(result);
           const cues = []; let batch = [];
           const flush = () => {
@@ -49,6 +55,7 @@ export class WatchASR {
           await this.onCues(cues, job); this.jobs.shift(); this.done++; ok = true; break;
         } catch (e) {
           if (this.ctl.signal.aborted) break;
+          if(profileVersion!==this.profileVersion){attempt--;continue;}
           if (e.fatal || attempt === 2 || !['rate', 'server', 'network', 'timeout'].includes(e.code) || e.retryAfter > 60) { this.paused = true; this.onPause(e.message); this.status(e.message); break; }
           this.status('服务繁忙，稍后重试');
           await this.wait(Math.max(e.retryAfter || 0, 2 ** (attempt + 1)) * 1000, this.ctl.signal).catch(() => {});
@@ -57,8 +64,10 @@ export class WatchASR {
       if (!ok) break;
       this.status();
     }
-    this.running = false; this.status();
+    this.running = false; this.status();this.waiters.splice(0).forEach(resolve=>resolve());
   }
   resume() { this.paused = false; this.status(); this.pump(); }
-  close() { this.ctl.abort(); this.jobs = []; }
+  setLanguage(mode){this.profileVersion++;this.jobs.forEach(job=>job.recognitionMode=mode);this.detectedLanguage='';this.requestCtl?.abort();this.status();}
+  idle(){return this.running?new Promise(resolve=>this.waiters.push(resolve)):Promise.resolve();}
+  close() { this.ctl.abort(); this.jobs = [];this.waiters.splice(0).forEach(resolve=>resolve()); }
 }

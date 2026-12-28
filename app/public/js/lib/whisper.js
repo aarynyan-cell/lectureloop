@@ -31,6 +31,7 @@ const errMsg = async (res) => { try { const j = await res.json(); return j?.erro
  * @param {{key:string, base?:string, model?:string, blob:Blob, fileName?:string, language?:string, prompt?:string, offset?:number, signal?:AbortSignal, timeoutMs?:number, fetchImpl?:Function}} o
  */
 export async function transcribeAudio({ key, base = GROQ_BASE, model = DEFAULT_WHISPER_MODEL, blob, fileName, language = 'en', prompt = '', offset = 0, signal, timeoutMs = 60000, fetchImpl = globalThis.fetch }) {
+  if(signal?.aborted)throw new WhisperError('abort','已取消');
   if (!key) throw new WhisperError('auth', '没有 Groq 密钥：请先在“设置 → API 密钥”里保存');
   if (blob.size > MAX_UPLOAD + 1024 * 1024) throw new WhisperError('size', `音频太大（${(blob.size / 1048576).toFixed(1)} MB），超过接口的 25 MB 上限`);
   const fd = new FormData();

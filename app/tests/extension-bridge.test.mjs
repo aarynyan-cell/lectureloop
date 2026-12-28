@@ -44,3 +44,20 @@ test('unacknowledged archive blocks are bounded and acknowledgements release bac
  await receive({type:'RECORD_SAVED',id:'b0'});await block('b8');assert.equal(session.capture,true);
  await block('b9');assert.equal(session.capture,false);assert.equal(forwarded.filter(x=>x.type==='RECORD_AUDIO').length,9);assert.ok(forwarded.some(x=>x.type==='ERROR'&&/保存积压/.test(x.error)));port.disconnect();
 });
+
+test('overlay preferences and word messages only pass from the connected video frame, and replies are bounded',async()=>{
+ let receive,connect;const messages=[],source=[];
+ const session={sourceTab:1,appTab:2,app:'https://lt.multape.workers.dev/',token:'overlay-session',capture:false};
+ const chrome={storage:{session:{get:async()=>({watchSession:session}),set:async()=>{}}},tabs:{sendMessage:async(id,m)=>source.push([id,m]),onRemoved:{addListener(){}}},runtime:{getURL:p=>'chrome-extension://test/'+p,sendMessage:async()=>({ok:true}),onMessage:{addListener:fn=>receive=fn},onConnectExternal:{addListener:fn=>connect=fn}},action:{setBadgeText:async()=>{}}};
+ vm.runInNewContext(code,{chrome,URL,setTimeout,clearTimeout,crypto});
+ let send,disconnect;const port={sender:{tab:{id:2},url:session.app},onMessage:{addListener:fn=>send=fn},onDisconnect:{addListener:fn=>disconnect=fn},postMessage:m=>messages.push(m),disconnect:()=>disconnect?.()};
+ connect(port);await send({type:'HELLO',session:session.token});messages.length=0;source.length=0;
+ const call=(m,sender)=>new Promise(resolve=>receive(m,sender,resolve));
+ const m={type:'FAVORITE_WORD',cueId:'c',word:'les amis',gloss:'朋友们'};
+ await call(m,{tab:{id:3},frameId:0});await call(m,{tab:{id:1},frameId:1});assert.equal(messages.length,0);
+ await call(m,{tab:{id:1},frameId:0});assert.equal(messages[0].word,'les amis');
+ await call({type:'OVERLAY_SETTINGS',settings:{language:'fr',captionOpacity:0,apiKey:'never-forward'}},{tab:{id:1},frameId:0});
+ assert.equal(messages[1].settings.language,'fr');assert.equal(messages[1].settings.apiKey,undefined);
+ await send({type:'OVERLAY_RESULT',requestId:'1',gloss:'x'.repeat(3000),saved:true});
+ assert.equal(source[0][0],1);assert.equal(source[0][1].gloss.length,2000);port.disconnect();
+});

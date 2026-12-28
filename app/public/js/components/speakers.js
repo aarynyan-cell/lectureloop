@@ -1,11 +1,11 @@
-import { html, useState,useEffect } from '../h.js';
+import { html, useState,useEffect,useMemo } from '../h.js';
 import { useRecording, updateRecording, analyzeRecording, pauseSpeakers, speakerHealth } from '../lib/recordings.js';
 import { cueKey, cueSpeakers, speakerLetter } from '../lib/recording-core.js';
 import { toast } from '../store.js';
 const act=fn=>async(...args)=>{try{await fn(...args);}catch(e){toast(e.message,{kind:'warn'});}};
 function SpeakerName({id,profile}){const [name,set]=useState(profile.name||'');useEffect(()=>set(profile.name||''),[profile.name]);return html`<input aria-label=${`说话人 ${profile.id} 的名字`} placeholder="输入名字或称呼" value=${name} onInput=${e=>set(e.target.value)} onBlur=${act(()=>updateRecording(id,r=>({...r,profiles:r.profiles.map(x=>x.id===profile.id?{...x,name:name.trim().slice(0,60)}:x)})))}/>`;}
 export function SpeakerBadge({recordingId,cue,editable=true,onChanged}){
- const r=useRecording(recordingId),ids=cueSpeakers(r,cue),labels=ids.map(id=>r?.profiles.find(p=>p.id===id)?.name||id);
+ const r=useRecording(recordingId),ids=useMemo(()=>cueSpeakers(r,cue),[r,cue.id,cue.i,cue.start,cue.end]),labels=ids.map(id=>r?.profiles.find(p=>p.id===id)?.name||id);
  if(!recordingId)return null;
  return editable?html`<select class="speaker-badge" aria-label=${`说话人 ${cue.start?.toFixed(1)||0} 秒`} value=${r?.overrides?.[cueKey(cue)]===''?'':ids.length===1?ids[0]:'__auto'} onClick=${e=>e.stopPropagation()} onChange=${act(async e=>{const value=e.target.value;await updateRecording(recordingId,r=>{const overrides={...r.overrides};if(value==='__auto')delete overrides[cueKey(cue)];else overrides[cueKey(cue)]=value;return {...r,overrides};});await onChanged?.();})}><option value="__auto">${ids.length>1?labels.join(' / '):'自动 / 待识别'}</option><option value="">未确定</option>${(r?.profiles||[]).filter(p=>!r?.aliases?.[p.id]).map(p=>html`<option value=${p.id}>${p.id}${p.name?' · '+p.name:''}</option>`)}</select>`:html`<span class="speaker-badge">${labels.join(' / ')||'待识别'}</span>`;
 }

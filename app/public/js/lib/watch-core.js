@@ -85,7 +85,7 @@ export function mergeTimedCues(cues, incoming) {
     if (result.some((x) => Math.abs(x.start - c.start) < 0.6 && (x.text === c.text || Math.min(x.end, c.end) - Math.max(x.start, c.start) > (c.end - c.start) * 0.7))) continue;
     result.push(c);
   }
-  return result.sort((a, b) => a.start - b.start).slice(0, MAX_CUES);
+  return result.length === cues.length ? cues : result.sort((a, b) => a.start - b.start).slice(0, MAX_CUES);
 }
 export function mergeRanges(ranges) {
   const out = [];
